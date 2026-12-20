@@ -1,11 +1,20 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const LOCAL_DATA_DIR =
+  process.env.VERCEL === "1"
+    ? path.join(os.tmpdir(), "cmu-badminton-data")
+    : path.join(process.cwd(), ".data");
 
-function ensureDataDir() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+function ensureDataDir(): boolean {
+  try {
+    if (!fs.existsSync(LOCAL_DATA_DIR)) {
+      fs.mkdirSync(LOCAL_DATA_DIR, { recursive: true });
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -23,7 +32,7 @@ export function isUpstashConfigured(): boolean {
 /**
  * Unified storage adapter:
  * - Uses Upstash Redis REST API automatically when UPSTASH_REDIS_REST_URL/TOKEN or KV_REST_API_URL/TOKEN are set.
- * - Falls back cleanly to atomic local JSON files in `.data/` for zero-config local execution.
+ * - Falls back cleanly to `.data/` locally (or `/tmp/cmu-badminton-data` on serverless if Upstash isn't connected yet).
  */
 async function upstashCommand<T = unknown>(command: unknown[]): Promise<T> {
   const creds = getUpstashCreds();
@@ -47,16 +56,16 @@ async function upstashCommand<T = unknown>(command: unknown[]): Promise<T> {
 
 export async function dbGetJson<T>(key: string, fallback: T): Promise<T> {
   if (isUpstashConfigured()) {
-    const raw = await upstashCommand<string | null>(["GET", `cmu-badminton:${key}`]);
-    if (!raw) return fallback;
     try {
+      const raw = await upstashCommand<string | null>(["GET", `cmu-badminton:${key}`]);
+      if (!raw) return fallback;
       return JSON.parse(raw) as T;
     } catch {
       return fallback;
     }
   }
-  ensureDataDir();
-  const filePath = path.join(DATA_DIR, `${key}.json`);
+  if (!ensureDataDir()) return fallback;
+  const filePath = path.join(LOCAL_DATA_DIR, `${key}.json`);
   if (!fs.existsSync(filePath)) return fallback;
   try {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as T;
@@ -70,8 +79,8 @@ export async function dbSetJson<T>(key: string, value: T): Promise<void> {
     await upstashCommand(["SET", `cmu-badminton:${key}`, JSON.stringify(value)]);
     return;
   }
-  ensureDataDir();
-  const filePath = path.join(DATA_DIR, `${key}.json`);
+  if (!ensureDataDir()) return;
+  const filePath = path.join(LOCAL_DATA_DIR, `${key}.json`);
   const tmpPath = `${filePath}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(value, null, 2), "utf8");
   fs.renameSync(tmpPath, filePath);
