@@ -40,10 +40,11 @@ function getSessionSecret(): string {
     return process.env.BTMS_SESSION_SECRET;
   }
   // On Vercel/Upstash without explicit BTMS_SESSION_SECRET, derive deterministically from token
-  if (process.env.UPSTASH_REDIS_REST_TOKEN) {
+  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  if (upstashToken) {
     return crypto
       .createHash("sha256")
-      .update(`cmu-badminton-session:${process.env.UPSTASH_REDIS_REST_TOKEN}`)
+      .update(`cmu-badminton-session:${upstashToken}`)
       .digest("hex");
   }
   ensureDataDir();

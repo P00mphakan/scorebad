@@ -9,24 +9,29 @@ function ensureDataDir() {
   }
 }
 
+function getUpstashCreds(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  if (url && token) return { url, token };
+  return null;
+}
+
 export function isUpstashConfigured(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
-  );
+  return Boolean(getUpstashCreds());
 }
 
 /**
  * Unified storage adapter:
- * - Uses Upstash Redis REST API automatically when UPSTASH_REDIS_REST_URL & UPSTASH_REDIS_REST_TOKEN are set.
+ * - Uses Upstash Redis REST API automatically when UPSTASH_REDIS_REST_URL/TOKEN or KV_REST_API_URL/TOKEN are set.
  * - Falls back cleanly to atomic local JSON files in `.data/` for zero-config local execution.
  */
 async function upstashCommand<T = unknown>(command: unknown[]): Promise<T> {
-  const url = process.env.UPSTASH_REDIS_REST_URL!;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
-  const res = await fetch(url, {
+  const creds = getUpstashCreds();
+  if (!creds) throw new Error("Upstash Redis credentials are not configured");
+  const res = await fetch(creds.url, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${creds.token}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(command),
