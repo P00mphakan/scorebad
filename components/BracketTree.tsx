@@ -1,0 +1,613 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Medal, X } from "lucide-react";
+import type { BracketSlot, HydratedMatch } from "@/lib/types";
+
+export function OrgLogo({
+  org,
+  logos,
+  size = "sm",
+}: {
+  org: string;
+  logos: Record<string, string>;
+  size?: "xs" | "sm" | "md";
+}) {
+  const [failed, setFailed] = useState(false);
+  const src = org && org !== "-" ? logos[org] ?? logos[org.toUpperCase()] : undefined;
+
+  const boxCls =
+    size === "xs"
+      ? "h-6 w-6 rounded-md text-[8px]"
+      : size === "md"
+      ? "h-10 w-10 rounded-xl text-[10px]"
+      : "h-7 w-7 rounded-lg text-[9px]";
+
+  if (!org || org === "-") {
+    return (
+      <div
+        className={`${boxCls} grid shrink-0 place-items-center bg-slate-100 font-bold text-slate-400`}
+      >
+        -
+      </div>
+    );
+  }
+
+  if (src && !failed) {
+    return (
+      <div
+        className={`${boxCls} flex shrink-0 items-center justify-center overflow-hidden bg-white p-0.5 ring-1 ring-slate-200`}
+      >
+        <img
+          src={src}
+          alt={org}
+          className="h-full w-full object-contain"
+          onError={() => setFailed(true)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${boxCls} grid shrink-0 place-items-center bg-purple-50 px-0.5 font-black text-purple-900 ring-1 ring-purple-100`}
+    >
+      {org.slice(0, 4)}
+    </div>
+  );
+}
+
+const THAI_SHORT_MONTHS = [
+  "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+  "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+];
+
+export function formatThaiDate(dateStr?: string): string {
+  if (!dateStr) return "";
+  const parts = dateStr.split("/");
+  if (parts.length !== 3) return dateStr;
+  const d = Number(parts[0]);
+  const m = Number(parts[1]);
+  const y = parts[2];
+  if (!d || !m || m < 1 || m > 12) return dateStr;
+  return `${d} ${THAI_SHORT_MONTHS[m - 1]} ${y}`;
+}
+
+export function formatThaiDateShort(dateStr?: string): string {
+  if (!dateStr) return "";
+  const parts = dateStr.split("/");
+  if (parts.length !== 3) return dateStr;
+  const d = Number(parts[0]);
+  const m = Number(parts[1]);
+  const y = parts[2].slice(-2);
+  if (!d || !m || m < 1 || m > 12) return dateStr;
+  return `${d} ${THAI_SHORT_MONTHS[m - 1]} ${y}`;
+}
+
+function slotDisplayName(slot: BracketSlot | null): string {
+  if (!slot) return "รอผู้ชนะ";
+  if (slot.isBye) return "Bye";
+  return slot.seed ? `${slot.name} (${slot.seed})` : slot.name;
+}
+
+const CARD_W = 248;
+const CONN_W = 36;
+const TEAM_CARD_H = 122;
+const PAIR_CARD_H = 92;
+const BASE_GAP = 14;
+
+export default function BracketTree({
+  matches,
+  isTeam,
+  logos,
+  onSelectMatch,
+}: {
+  matches: HydratedMatch[];
+  isTeam: boolean;
+  logos: Record<string, string>;
+  onSelectMatch: (m: HydratedMatch) => void;
+}) {
+  const [halfFilter, setHalfFilter] = useState<"ALL" | "TOP" | "BOTTOM">("ALL");
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [activeRoundIdx, setActiveRoundIdx] = useState(0);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const check = () => setIsMobile(window.innerWidth < 768);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
+
+  function handleBracketScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const step = CARD_W + CONN_W;
+    const idx = Math.max(0, Math.round(el.scrollLeft / step));
+    setActiveRoundIdx(idx);
+  }
+
+  function jumpToRound(idx: number) {
+    const el = scrollRef.current;
+    if (!el) return;
+    const step = CARD_W + CONN_W;
+    el.scrollTo({ left: idx * step, behavior: "smooth" });
+    setActiveRoundIdx(idx);
+  }
+
+  const rounds = useMemo(() => {
+    const map = new Map<number, { label: string; items: HydratedMatch[] }>();
+    for (const m of matches) {
+      const existing = map.get(m.roundIndex);
+      if (existing) existing.items.push(m);
+      else map.set(m.roundIndex, { label: m.round, items: [m] });
+    }
+    return [...map.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, val]) => ({
+        label: val.label,
+        items: [...val.items].sort((a, b) => a.matchNumber - b.matchNumber),
+      }));
+  }, [matches]);
+
+  const firstRoundCount = rounds[0]?.items.length ?? 0;
+  const supportsHalf = firstRoundCount >= 16;
+
+  // Slice rounds if user picks TOP or BOTTOM half
+  const visibleRounds = useMemo(() => {
+    if (!supportsHalf || halfFilter === "ALL") return rounds;
+    return rounds
+      .slice(0, -1) // exclude final single match when viewing one half
+      .map((r) => {
+        const halfLen = Math.ceil(r.items.length / 2);
+        return {
+          label: r.label,
+          items: halfFilter === "TOP" ? r.items.slice(0, halfLen) : r.items.slice(halfLen),
+        };
+      });
+  }, [rounds, halfFilter, supportsHalf]);
+
+  const cardH = isTeam ? TEAM_CARD_H : PAIR_CARD_H;
+  const unitH = cardH + BASE_GAP;
+  const baseCount = visibleRounds[0]?.items.length ?? 1;
+  const totalH = Math.max(baseCount * unitH, 260);
+  const championSlot = rounds[rounds.length - 1]?.items[0]?.winnerSlot ?? null;
+
+  // Precompute center Y of every match in every visible round
+  const centerYs = useMemo(() => {
+    const res: number[][] = [];
+    for (let r = 0; r < visibleRounds.length; r++) {
+      const count = visibleRounds[r].items.length;
+      if (r === 0) {
+        res.push(Array.from({ length: count }, (_, i) => i * unitH + cardH / 2));
+      } else {
+        const prev = res[r - 1];
+        res.push(
+          Array.from({ length: count }, (_, i) => {
+            const top = prev[i * 2] ?? i * unitH + cardH / 2;
+            const bot = prev[i * 2 + 1] ?? top;
+            return (top + bot) / 2;
+          })
+        );
+      }
+    }
+    return res;
+  }, [visibleRounds, unitH, cardH]);
+
+  const showChampion = halfFilter === "ALL" || !supportsHalf;
+
+  return (
+    <div className="space-y-3">
+      {supportsHalf && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs font-bold text-slate-500">มุมมองสาย:</span>
+          {(
+            [
+              ["ALL", "ทั้งหมด"],
+              ["TOP", "ครึ่งบน"],
+              ["BOTTOM", "ครึ่งล่าง"],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setHalfFilter(val)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                halfFilter === val
+                  ? "bg-purple-700 text-white"
+                  : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Mobile Round Jump Strip */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:hidden">
+        {visibleRounds.map((r, idx) => (
+          <button
+            key={r.label}
+            type="button"
+            onClick={() => jumpToRound(idx)}
+            className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition-all duration-300 ${
+              activeRoundIdx === idx
+                ? "scale-105 bg-purple-700 text-white shadow-sm"
+                : "bg-slate-100 text-slate-500"
+            }`}
+          >
+            {r.label}
+          </button>
+        ))}
+        {showChampion && (
+          <button
+            type="button"
+            onClick={() => jumpToRound(visibleRounds.length)}
+            className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition-all duration-300 ${
+              activeRoundIdx >= visibleRounds.length
+                ? "scale-105 bg-emerald-700 text-white shadow-sm"
+                : "bg-emerald-50 text-emerald-700"
+            }`}
+          >
+            แชมป์
+          </button>
+        )}
+      </div>
+
+      <div
+        ref={scrollRef}
+        onScroll={handleBracketScroll}
+        className="overflow-x-auto pb-4 scroll-smooth snap-x snap-mandatory md:snap-none"
+      >
+        <div className="inline-flex flex-col">
+          {/* Round Headers */}
+          <div className="mb-3 flex items-center">
+            {visibleRounds.map((r, rIdx) => (
+              <div key={r.label} className="flex items-center">
+                <div
+                  style={{ width: CARD_W }}
+                  className="rounded-xl bg-slate-100 px-3 py-2 text-center text-xs font-black text-slate-700"
+                >
+                  {r.label}
+                  <span className="ml-1 font-semibold text-slate-400">
+                    ({r.items.length})
+                  </span>
+                </div>
+                {(rIdx < visibleRounds.length - 1 || showChampion) && (
+                  <div style={{ width: CONN_W }} />
+                )}
+              </div>
+            ))}
+            {showChampion && (
+              <div
+                style={{ width: 176 }}
+                className="rounded-xl bg-emerald-50 px-3 py-2 text-center text-xs font-black text-emerald-800 ring-1 ring-emerald-200"
+              >
+                แชมป์
+              </div>
+            )}
+          </div>
+
+          {/* Bracket Grid + SVG Connectors */}
+          <div className="flex items-stretch" style={{ height: totalH }}>
+            {visibleRounds.map((r, rIdx) => {
+              const nextR = visibleRounds[rIdx + 1];
+              const colCenters = centerYs[rIdx];
+              const nextCenters = centerYs[rIdx + 1];
+
+              return (
+                <div key={r.label} className="flex items-stretch">
+                  {/* Match Column */}
+                  <div
+                    className="relative shrink-0 snap-center origin-top transition-all duration-300 ease-out"
+                    style={{
+                      width: CARD_W,
+                      height: totalH,
+                      transform:
+                        isMobile && Math.abs(activeRoundIdx - rIdx) > 0
+                          ? "scale(0.92)"
+                          : "scale(1)",
+                      opacity:
+                        isMobile && Math.abs(activeRoundIdx - rIdx) > 0 ? 0.68 : 1,
+                    }}
+                  >
+                    {r.items.map((m, i) => {
+                      const top = colCenters[i] - cardH / 2;
+                      const isBye = m.status === "bye";
+                      const finished = m.status === "finished";
+                      const winA = m.winner === "A";
+                      const winB = m.winner === "B";
+
+                      const rowClass = (
+                        isWin: boolean,
+                        isLose: boolean,
+                        slot: BracketSlot | null
+                      ) => {
+                        if (slot?.isBye)
+                          return "bg-slate-50 text-slate-400 italic";
+                        if (finished && isWin)
+                          return "bg-emerald-50 text-emerald-950 font-black";
+                        if (finished && isLose)
+                          return "bg-rose-50 text-rose-900/80";
+                        if (isBye && isWin)
+                          return "bg-blue-50/70 text-blue-950 font-bold";
+                        return "bg-white text-slate-800";
+                      };
+
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => onSelectMatch(m)}
+                          style={{
+                            top,
+                            height: cardH,
+                            width: CARD_W,
+                          }}
+                          className={`group absolute left-0 flex flex-col justify-between overflow-hidden rounded-xl border text-left shadow-sm transition hover:z-10 hover:border-purple-500 hover:shadow-md ${
+                            m.status === "live"
+                              ? "border-emerald-400 ring-1 ring-emerald-200"
+                              : "border-slate-200 bg-white"
+                          }`}
+                        >
+                          {/* Top Meta Bar */}
+                          <div className="flex items-center justify-between gap-1 border-b border-slate-100 bg-slate-50/90 px-2 py-1 text-[10px] font-bold">
+                            <span className="truncate text-slate-500">
+                              #{m.matchNumber}
+                              {m.schedule
+                                ? ` · ${formatThaiDateShort(m.schedule.date)} ${m.schedule.time}`
+                                : ""}
+                            </span>
+                            {m.status === "live" && (
+                              <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] text-emerald-800">
+                                LIVE
+                              </span>
+                            )}
+                            {finished && (
+                              <span className="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] text-white">
+                                จบ
+                              </span>
+                            )}
+                            {isBye && (
+                              <span className="shrink-0 rounded-full bg-blue-100 px-1.5 py-0.5 text-[9px] text-blue-700">
+                                บาย
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Team A & Team B */}
+                          <div className="flex flex-1 flex-col divide-y divide-slate-100">
+                            <div
+                              className={`flex flex-1 items-center gap-1.5 px-2 ${rowClass(
+                                winA,
+                                winB,
+                                m.teamA
+                              )}`}
+                            >
+                              <OrgLogo
+                                org={m.teamA?.org ?? "-"}
+                                logos={logos}
+                                size="xs"
+                              />
+                              <span className="min-w-0 flex-1 truncate text-[11px] font-bold leading-tight">
+                                {slotDisplayName(m.teamA)}
+                              </span>
+                              {!isBye && m.scoreA !== null && (
+                                <span
+                                  className={`min-w-[18px] rounded px-1 py-0.5 text-center text-[11px] font-black tabular-nums ${
+                                    finished && winA
+                                      ? "bg-emerald-600 text-white"
+                                      : "bg-slate-100 text-slate-700"
+                                  }`}
+                                >
+                                  {m.scoreA}
+                                </span>
+                              )}
+                              {((finished || isBye) && winA) && (
+                                <Check className="h-3 w-3 shrink-0 text-emerald-600" />
+                              )}
+                              {finished && winB && (
+                                <X className="h-3 w-3 shrink-0 text-rose-500" />
+                              )}
+                            </div>
+
+                            <div
+                              className={`flex flex-1 items-center gap-1.5 px-2 ${rowClass(
+                                winB,
+                                winA,
+                                m.teamB
+                              )}`}
+                            >
+                              <OrgLogo
+                                org={m.teamB?.org ?? "-"}
+                                logos={logos}
+                                size="xs"
+                              />
+                              <span className="min-w-0 flex-1 truncate text-[11px] font-bold leading-tight">
+                                {slotDisplayName(m.teamB)}
+                              </span>
+                              {!isBye && m.scoreB !== null && (
+                                <span
+                                  className={`min-w-[18px] rounded px-1 py-0.5 text-center text-[11px] font-black tabular-nums ${
+                                    finished && winB
+                                      ? "bg-emerald-600 text-white"
+                                      : "bg-slate-100 text-slate-700"
+                                  }`}
+                                >
+                                  {m.scoreB}
+                                </span>
+                              )}
+                              {((finished || isBye) && winB) && (
+                                <Check className="h-3 w-3 shrink-0 text-emerald-600" />
+                              )}
+                              {finished && winA && (
+                                <X className="h-3 w-3 shrink-0 text-rose-500" />
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Team 3-rubber mini bar */}
+                          {isTeam && !isBye && m.rubbers && (
+                            <div className="grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/70 text-center text-[9px]">
+                              {m.rubbers.map((rb) => (
+                                <div key={rb.type} className="px-1 py-0.5 leading-tight">
+                                  <span className="text-slate-400">{rb.type}</span>{" "}
+                                  <strong
+                                    className={`tabular-nums ${
+                                      rb.status === "finished"
+                                        ? "text-emerald-700"
+                                        : "text-slate-400"
+                                    }`}
+                                  >
+                                    {rb.scoreA !== null || rb.scoreB !== null
+                                      ? `${rb.scoreA ?? 0}-${rb.scoreB ?? 0}`
+                                      : "-"}
+                                  </strong>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* SVG Connector Column */}
+                  {nextR && (
+                    <svg
+                      width={CONN_W}
+                      height={totalH}
+                      className="shrink-0 overflow-visible"
+                      aria-hidden="true"
+                    >
+                      {nextR.items.map((_, j) => {
+                        const yTop = colCenters[j * 2];
+                        const yBot = colCenters[j * 2 + 1];
+                        const yMid = nextCenters[j];
+                        if (yTop === undefined || yMid === undefined) return null;
+
+                        const mTop = r.items[j * 2];
+                        const mBot = r.items[j * 2 + 1];
+                        const doneTop =
+                          mTop?.status === "finished" || mTop?.status === "bye";
+                        const doneBot =
+                          mBot?.status === "finished" || mBot?.status === "bye";
+                        const midX = CONN_W / 2;
+
+                        return (
+                          <g key={j}>
+                            {/* Top child elbow */}
+                            <path
+                              d={`M 0 ${yTop} H ${midX} V ${yMid}`}
+                              fill="none"
+                              stroke={doneTop ? "#16a34a" : "#cbd5e1"}
+                              strokeWidth={doneTop ? 2.2 : 1.6}
+                              strokeLinejoin="round"
+                            />
+                            {/* Bottom child elbow */}
+                            {yBot !== undefined && (
+                              <path
+                                d={`M 0 ${yBot} H ${midX} V ${yMid}`}
+                                fill="none"
+                                stroke={doneBot ? "#16a34a" : "#cbd5e1"}
+                                strokeWidth={doneBot ? 2.2 : 1.6}
+                                strokeLinejoin="round"
+                              />
+                            )}
+                            {/* Trunk to next round with arrow */}
+                            <path
+                              d={`M ${midX} ${yMid} H ${CONN_W - 2}`}
+                              fill="none"
+                              stroke={doneTop || doneBot ? "#16a34a" : "#cbd5e1"}
+                              strokeWidth={doneTop || doneBot ? 2.2 : 1.6}
+                            />
+                            <path
+                              d={`M ${CONN_W - 6} ${yMid - 4} L ${CONN_W - 1} ${yMid} L ${CONN_W - 6} ${yMid + 4}`}
+                              fill="none"
+                              stroke={doneTop || doneBot ? "#16a34a" : "#cbd5e1"}
+                              strokeWidth={doneTop || doneBot ? 2 : 1.5}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  )}
+
+                  {/* Final -> Champion connector */}
+                  {!nextR && showChampion && (
+                    <svg
+                      width={CONN_W}
+                      height={totalH}
+                      className="shrink-0 overflow-visible"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d={`M 0 ${colCenters[0]} H ${CONN_W - 2}`}
+                        fill="none"
+                        stroke={championSlot ? "#16a34a" : "#cbd5e1"}
+                        strokeWidth={championSlot ? 2.5 : 1.6}
+                      />
+                      <path
+                        d={`M ${CONN_W - 6} ${colCenters[0] - 4} L ${CONN_W - 1} ${colCenters[0]} L ${CONN_W - 6} ${colCenters[0] + 4}`}
+                        fill="none"
+                        stroke={championSlot ? "#16a34a" : "#cbd5e1"}
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Champion Box */}
+            {showChampion && (
+              <div
+                className="relative shrink-0 snap-center origin-top transition-all duration-300 ease-out"
+                style={{
+                  width: 176,
+                  height: totalH,
+                  transform:
+                    isMobile && activeRoundIdx < visibleRounds.length
+                      ? "scale(0.92)"
+                      : "scale(1)",
+                }}
+              >
+                <div
+                  style={{
+                    top:
+                      (centerYs[centerYs.length - 1]?.[0] ?? totalH / 2) - 62,
+                    height: 124,
+                    width: 176,
+                  }}
+                  className="absolute left-0 flex flex-col items-center justify-center rounded-2xl border-2 border-emerald-400 bg-gradient-to-br from-[#142d55] to-[#1e4680] p-3 text-center text-white shadow-lg"
+                >
+                  <Medal className="mb-1.5 h-8 w-8 text-amber-400" />
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                    CHAMPION
+                  </p>
+                  {championSlot ? (
+                    <>
+                      <p className="mt-1 line-clamp-2 text-xs font-black">
+                        {championSlot.name}
+                      </p>
+                      <p className="text-[10px] text-blue-200">{championSlot.org}</p>
+                    </>
+                  ) : (
+                    <p className="mt-1 text-xs font-bold text-blue-100/80">
+                      รอผลรอบชิง
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

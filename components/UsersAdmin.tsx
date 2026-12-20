@@ -1,0 +1,315 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  Shield,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { TOURNAMENT_COURTS, type SessionUser } from "@/lib/types";
+
+type PublicUser = SessionUser & { createdAt?: string; updatedAt?: string };
+
+export default function UsersAdmin({
+  currentUser,
+  initialUsers,
+}: {
+  currentUser: SessionUser;
+  initialUsers: PublicUser[];
+}) {
+  const [users, setUsers] = useState<PublicUser[]>(initialUsers);
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState<"admin" | "referee">("referee");
+  const [courts, setCourts] = useState<number[]>([1, 3, 4, 6]);
+  const [msg, setMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function toggleCourt(c: number, list: number[], setter: (v: number[]) => void) {
+    if (list.includes(c)) setter(list.filter((x) => x !== c));
+    else setter([...list, c].sort((a, b) => a - b));
+  }
+
+  async function handleAdd(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username,
+          displayName,
+          password,
+          role,
+          assignedCourts: courts,
+        }),
+      });
+      const data = (await res.json()) as { users?: PublicUser[]; error?: string };
+      if (!res.ok) {
+        setMsg({ type: "error", text: data.error ?? "เพิ่มผู้ใช้ไม่สำเร็จ" });
+        setBusy(false);
+        return;
+      }
+      if (data.users) setUsers(data.users);
+      setUsername("");
+      setDisplayName("");
+      setPassword("");
+      setMsg({ type: "ok", text: "เพิ่มผู้ใช้งานใหม่เรียบร้อยแล้ว" });
+    } catch {
+      setMsg({ type: "error", text: "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdate(
+    targetUsername: string,
+    patch: { role?: "admin" | "referee"; assignedCourts?: number[] }
+  ) {
+    setMsg(null);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: targetUsername, ...patch }),
+      });
+      const data = (await res.json()) as { users?: PublicUser[]; error?: string };
+      if (!res.ok) {
+        setMsg({ type: "error", text: data.error ?? "แก้ไขสิทธิ์ไม่สำเร็จ" });
+        return;
+      }
+      if (data.users) setUsers(data.users);
+      setMsg({ type: "ok", text: `อัปเดตสิทธิ์ของ "${targetUsername}" เรียบร้อยแล้ว` });
+    } catch {
+      setMsg({ type: "error", text: "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้" });
+    }
+  }
+
+  async function handleDelete(targetUsername: string) {
+    setMsg(null);
+    try {
+      const res = await fetch(
+        `/api/admin/users?username=${encodeURIComponent(targetUsername)}`,
+        { method: "DELETE" }
+      );
+      const data = (await res.json()) as { users?: PublicUser[]; error?: string };
+      if (!res.ok) {
+        setMsg({ type: "error", text: data.error ?? "ลบผู้ใช้ไม่สำเร็จ" });
+        return;
+      }
+      if (data.users) setUsers(data.users);
+      setMsg({ type: "ok", text: `ลบผู้ใช้ "${targetUsername}" แล้ว` });
+    } catch {
+      setMsg({ type: "error", text: "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้" });
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-[#f4f7fc] text-slate-900">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-8">
+        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:bg-slate-100"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <div>
+              <p className="text-[11px] font-bold text-purple-700">
+                ADMIN ONLY · CMU Badminton
+              </p>
+              <h1 className="text-lg font-black">จัดการผู้ใช้งานและสิทธิ์ (admin / referee)</h1>
+            </div>
+          </div>
+          <Link
+            href="/admin/checkin"
+            className="rounded-xl bg-purple-700 px-3.5 py-2 text-xs font-bold text-white"
+          >
+            ไปหน้ารายงานตัวนักกีฬา
+          </Link>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1280px] space-y-6 p-4 md:p-8">
+        {msg && (
+          <div
+            className={`rounded-2xl border px-4 py-3 text-xs font-bold ${
+              msg.type === "ok"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-700"
+            }`}
+          >
+            {msg.text}
+          </div>
+        )}
+
+        {/* Add user form */}
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="mb-4 flex items-center gap-2 text-base font-black">
+            <UserPlus className="h-5 w-5 text-purple-700" />
+            เพิ่มบุคคล / ผู้ใช้งานใหม่
+          </h2>
+          <form onSubmit={handleAdd} className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <input
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="Username (เช่น court1_ref)"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-purple-500 focus:bg-white"
+            />
+            <input
+              required
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="ชื่อ-นามสกุล"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-purple-500 focus:bg-white"
+            />
+            <input
+              required
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="รหัสผ่าน (อย่างน้อย 4 ตัว)"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-purple-500 focus:bg-white"
+            />
+            <select
+              value={role}
+              onChange={(e) => setRole(e.target.value as "admin" | "referee")}
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+            >
+              <option value="referee">สิทธิ์: referee (กรรมการสนาม)</option>
+              <option value="admin">สิทธิ์: admin (ผู้ดูแลระบบ)</option>
+            </select>
+
+            <div className="flex flex-wrap items-center gap-2 md:col-span-2 lg:col-span-3">
+              <span className="text-xs font-bold text-slate-600">สนามที่รับผิดชอบ:</span>
+              {TOURNAMENT_COURTS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => toggleCourt(c, courts, setCourts)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    courts.includes(c)
+                      ? "bg-purple-700 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-500"
+                  }`}
+                >
+                  สนาม {c}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-xl bg-emerald-700 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+            >
+              {busy ? "กำลังเพิ่ม..." : "+ เพิ่มผู้ใช้"}
+            </button>
+          </form>
+        </section>
+
+        {/* Users table */}
+        <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-200 px-6 py-4">
+            <h2 className="flex items-center gap-2 text-base font-black">
+              <Users className="h-5 w-5 text-purple-700" />
+              รายชื่อผู้ใช้งานทั้งหมด ({users.length})
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <th className="p-3 font-bold">ชื่อผู้ใช้</th>
+                  <th className="p-3 font-bold">ชื่อ-นามสกุล</th>
+                  <th className="p-3 font-bold">สิทธิ์ (Role)</th>
+                  <th className="p-3 font-bold">สนามที่ดูแล</th>
+                  <th className="p-3 font-bold text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => {
+                  const userCourts = u.assignedCourts ?? [1, 3, 4, 6];
+                  return (
+                    <tr key={u.username} className="border-b border-slate-100">
+                      <td className="p-3 font-mono font-bold text-slate-900">
+                        {u.username}
+                        {u.username === currentUser.username && (
+                          <span className="ml-1.5 rounded bg-purple-100 px-1.5 py-0.5 font-sans text-[10px] text-purple-700">
+                            คุณ
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3 font-semibold">{u.displayName}</td>
+                      <td className="p-3">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Shield className="h-3.5 w-3.5 text-purple-600" />
+                          <select
+                            value={u.role}
+                            onChange={(e) =>
+                              handleUpdate(u.username, {
+                                role: e.target.value as "admin" | "referee",
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold"
+                          >
+                            <option value="admin">admin</option>
+                            <option value="referee">referee</option>
+                          </select>
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className="flex flex-wrap gap-1">
+                          {TOURNAMENT_COURTS.map((c) => {
+                            const active = userCourts.includes(c);
+                            return (
+                              <button
+                                key={c}
+                                type="button"
+                                onClick={() => {
+                                  const next = active
+                                    ? userCourts.filter((x) => x !== c)
+                                    : [...userCourts, c].sort((a, b) => a - b);
+                                  handleUpdate(u.username, { assignedCourts: next });
+                                }}
+                                className={`rounded-md px-2 py-1 text-[10px] font-bold ${
+                                  active
+                                    ? "bg-purple-700 text-white"
+                                    : "border border-slate-200 bg-slate-50 text-slate-400"
+                                }`}
+                              >
+                                {c}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </td>
+                      <td className="p-3 text-right">
+                        <button
+                          disabled={u.username === currentUser.username}
+                          onClick={() => handleDelete(u.username)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          ลบ
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}

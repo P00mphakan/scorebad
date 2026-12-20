@@ -1,0 +1,612 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import QRCode from "qrcode";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock3,
+  Copy,
+  ExternalLink,
+  History,
+  QrCode,
+  Search,
+  UserCheck,
+  X,
+  XCircle,
+} from "lucide-react";
+import { OrgLogo } from "@/components/BracketTree";
+import { ORG_LOGOS } from "@/lib/logos";
+import {
+  CATEGORIES,
+  ORG_NAMES,
+  type CategoryId,
+  type CheckinRecord,
+  type HydratedMatch,
+  type RubberType,
+  type SessionUser,
+} from "@/lib/types";
+
+type CheckinEntry = {
+  key: string;
+  category: CategoryId;
+  entryName: string;
+  org: string;
+  rubber?: RubberType;
+  rubberLabel?: string;
+};
+
+export default function CheckinAdmin({
+  user,
+  matches,
+  initialCheckins,
+}: {
+  user: SessionUser;
+  matches: HydratedMatch[];
+  initialCheckins: Record<string, CheckinRecord>;
+}) {
+  const [checkins, setCheckins] = useState<Record<string, CheckinRecord>>(initialCheckins);
+  const [catFilter, setCatFilter] = useState<CategoryId | "ALL">("ALL");
+  const [orgFilter, setOrgFilter] = useState<string>("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "checked_in" | "pending">("ALL");
+  const [query, setQuery] = useState("");
+  const [reporterName, setReporterName] = useState("");
+  const [message, setMessage] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+  const [qrEntry, setQrEntry] = useState<CheckinEntry | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [qrTargetUrl, setQrTargetUrl] = useState<string>("");
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [historyEntry, setHistoryEntry] = useState<CheckinRecord | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  // Generate real scannable QR code using public production URL when on localhost
+  useEffect(() => {
+    if (!qrEntry) {
+      setQrDataUrl("");
+      setQrTargetUrl("");
+      return;
+    }
+    const baseOrigin =
+      process.env.NEXT_PUBLIC_APP_URL ||
+      (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+        ? "https://scorebad.vercel.app"
+        : window.location.origin);
+    const url = `${baseOrigin}/checkin?key=${encodeURIComponent(qrEntry.key)}`;
+    setQrTargetUrl(url);
+    QRCode.toDataURL(url, { width: 280, margin: 2, color: { dark: "#2c1a57", light: "#ffffff" } })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(""));
+  }, [qrEntry]);
+
+  function copyPublicCheckinLink() {
+    const baseOrigin =
+      process.env.NEXT_PUBLIC_APP_URL ||
+      (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+        ? "https://scorebad.vercel.app"
+        : window.location.origin);
+    const url = `${baseOrigin}/checkin`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  }
+
+  // Build real athlete/pair/team check-in list from first round of PDF data
+  const entries = useMemo<CheckinEntry[]>(() => {
+    const seen = new Set<string>();
+    const list: CheckinEntry[] = [];
+    for (const m of matches) {
+      if (m.roundIndex !== 0) continue;
+      for (const s of [m.slotA, m.slotB]) {
+        if (!s || s.isBye) continue;
+        if (m.category === "TEAM") {
+          const rubbers: [RubberType, string][] = [
+            ["MD", "ชายคู่"],
+            ["WD", "หญิงคู่"],
+            ["XD", "คู่ผสม"],
+          ];
+          for (const [rb, label] of rubbers) {
+            const key = `TEAM:${s.name}:${rb}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            list.push({
+              key,
+              category: "TEAM",
+              entryName: `${s.name} — ${label}`,
+              org: s.org,
+              rubber: rb,
+              rubberLabel: label,
+            });
+          }
+        } else {
+          const key = `${m.category}:${s.name}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          list.push({
+            key,
+            category: m.category,
+            entryName: s.name,
+            org: s.org,
+          });
+        }
+      }
+    }
+    return list;
+  }, [matches]);
+
+  const orgs = useMemo(
+    () => [...new Set(entries.map((e) => e.org))].filter(Boolean).sort(),
+    [entries]
+  );
+
+  useEffect(() => {
+    const refresh = async () => {
+      try {
+        const res = await fetch("/api/checkin", { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as { checkins: Record<string, CheckinRecord> };
+          setCheckins(data.checkins);
+        }
+      } catch {
+        // ignore transient error
+      }
+    };
+    const es = new EventSource("/api/realtime");
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string };
+        if (msg.type === "checkin_updated") refresh();
+      } catch {
+        // ignore
+      }
+    };
+    // Serverless-safe live polling fallback every 5 seconds
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 5000);
+    return () => {
+      es.close();
+      clearInterval(timer);
+    };
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return entries.filter((e) => {
+      if (catFilter !== "ALL" && e.category !== catFilter) return false;
+      if (orgFilter !== "ALL" && e.org !== orgFilter) return false;
+      const rec = checkins[e.key];
+      const isChecked = rec?.status === "checked_in";
+      if (statusFilter === "checked_in" && !isChecked) return false;
+      if (statusFilter === "pending" && isChecked) return false;
+      if (q) {
+        const hay = `${e.entryName} ${e.org} ${ORG_NAMES[e.org] ?? ""} ${e.category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [entries, checkins, catFilter, orgFilter, statusFilter, query]);
+
+  const summary = useMemo(() => {
+    const total = entries.length;
+    const checked = entries.filter((e) => checkins[e.key]?.status === "checked_in").length;
+    return { total, checked, pending: total - checked };
+  }, [entries, checkins]);
+
+  async function submitCheckin(
+    entry: CheckinEntry,
+    status: "checked_in" | "absent",
+    allowOverwrite = false
+  ) {
+    setBusyKey(entry.key);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/checkin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          key: entry.key,
+          category: entry.category,
+          entryName: entry.entryName,
+          org: entry.org,
+          rubber: entry.rubber,
+          status,
+          reporterName: reporterName.trim() || undefined,
+          allowOverwrite,
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        record?: CheckinRecord;
+        checkins?: Record<string, CheckinRecord>;
+      };
+      if (!res.ok) {
+        setMessage({ type: "error", text: data.error ?? "บันทึกการรายงานตัวไม่สำเร็จ" });
+        setBusyKey(null);
+        return;
+      }
+      if (data.checkins) setCheckins(data.checkins);
+      setMessage({
+        type: "ok",
+        text: `${status === "checked_in" ? "รายงานตัวสำเร็จ" : "อัปเดตเป็นยังไม่มา"}: ${
+          entry.entryName
+        } · เวลา ${new Date(data.record!.checkedInAt).toLocaleString("th-TH")}`,
+      });
+    } catch {
+      setMessage({ type: "error", text: "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้" });
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-[#f4f7fc] text-slate-900">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-8">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:bg-slate-100"
+              aria-label="กลับหน้าหลัก"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <div>
+              <p className="text-[11px] font-bold text-purple-700">
+                ADMIN ONLY · CMU Badminton
+              </p>
+              <h1 className="text-lg font-black">ระบบรายงานตัวนักกีฬา (Check-in)</h1>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={copyPublicCheckinLink}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 font-bold text-white hover:bg-emerald-800"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              {copiedLink ? "คัดลอกลิงก์แล้ว!" : "คัดลอกลิงก์ให้นักกีฬาลงชื่อ (/checkin)"}
+            </button>
+            <Link
+              href="/checkin"
+              target="_blank"
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-100"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              เปิดหน้าลงชื่อสาธารณะ
+            </Link>
+            <Link
+              href="/admin/users"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 hover:bg-slate-50"
+            >
+              จัดการผู้ใช้/สิทธิ์
+            </Link>
+            <span className="rounded-full bg-emerald-50 px-3 py-1.5 font-bold text-emerald-700">
+              ผู้รับรายงานตัว: {user.displayName}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1500px] space-y-5 p-4 md:p-8">
+        {/* Metrics */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-xs font-semibold text-slate-500">รายการทั้งหมด (รวมทีม 3 คู่)</p>
+            <p className="mt-1 text-3xl font-black tabular-nums text-slate-900">
+              {summary.total}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
+            <p className="text-xs font-semibold text-emerald-700">รายงานตัวแล้ว</p>
+            <p className="mt-1 text-3xl font-black tabular-nums text-emerald-800">
+              {summary.checked}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
+            <p className="text-xs font-semibold text-rose-700">ยังไม่รายงานตัว</p>
+            <p className="mt-1 text-3xl font-black tabular-nums text-rose-800">
+              {summary.pending}
+            </p>
+          </div>
+        </div>
+
+        {/* Reporter Name & Search Filters */}
+        <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="grid gap-3 md:grid-cols-4">
+            <div className="md:col-span-2">
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                ชื่อผู้มารายงานตัว (จะถูกบันทึกพร้อม Stamp Time)
+              </label>
+              <input
+                value={reporterName}
+                onChange={(e) => setReporterName(e.target.value)}
+                placeholder="ระบุชื่อผู้รายงานตัว เช่น สมชาย ใจดี (เว้นว่างได้จะบันทึกชื่อ Admin)"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-purple-500 focus:bg-white"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">ประเภท</label>
+              <select
+                value={catFilter}
+                onChange={(e) => setCatFilter(e.target.value as CategoryId | "ALL")}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              >
+                <option value="ALL">ทุกประเภท</option>
+                {CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.shortName} - {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">หน่วยงาน</label>
+              <select
+                value={orgFilter}
+                onChange={(e) => setOrgFilter(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+              >
+                <option value="ALL">ทุกหน่วยงาน</option>
+                {orgs.map((o) => (
+                  <option key={o} value={o}>
+                    {o} - {ORG_NAMES[o] ?? o}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="ค้นหาชื่อนักกีฬา, ชื่อคู่, ชื่อย่อหน่วยงาน..."
+                className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2.5 text-sm outline-none focus:border-purple-500"
+              />
+            </div>
+
+            <div className="flex gap-1.5">
+              {(
+                [
+                  ["ALL", "ทั้งหมด"],
+                  ["pending", "ยังไม่มา"],
+                  ["checked_in", "มาแล้ว"],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  onClick={() => setStatusFilter(val)}
+                  className={`rounded-xl px-3 py-2 text-xs font-bold ${
+                    statusFilter === val
+                      ? "bg-purple-700 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-600"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {message && (
+            <div
+              className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-bold ${
+                message.type === "ok"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-rose-200 bg-rose-50 text-rose-700"
+              }`}
+            >
+              {message.type === "ok" ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+              )}
+              <span>{message.text}</span>
+            </div>
+          )}
+        </section>
+
+        {/* Check-in 2-column Grid on Desktop */}
+        <section className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {filtered.length === 0 ? (
+            <div className="col-span-full rounded-3xl border-2 border-dashed border-slate-200 bg-white p-10 text-center text-sm font-bold text-slate-500">
+              ไม่พบรายการที่ตรงกับตัวกรอง
+            </div>
+          ) : (
+            filtered.map((entry) => {
+              const rec = checkins[entry.key];
+              const isChecked = rec?.status === "checked_in";
+              return (
+                <div
+                  key={entry.key}
+                  className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow-sm transition hover:shadow-md ${
+                    isChecked
+                      ? "border-emerald-200 bg-emerald-50/35"
+                      : "border-slate-200 bg-white hover:border-purple-300"
+                  }`}
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <OrgLogo org={entry.org} logos={ORG_LOGOS} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="truncate text-sm font-black text-slate-900">
+                          {entry.entryName}
+                        </p>
+                        <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                          {entry.category}
+                          {entry.rubber ? ` · ${entry.rubber}` : ""}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs font-semibold text-purple-700">
+                        {entry.org} · {ORG_NAMES[entry.org] ?? entry.org}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-3">
+                    <div className="min-w-0 flex-1 text-xs">
+                      {isChecked ? (
+                        <div>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                            <CheckCircle2 className="h-3 w-3" />
+                            รายงานตัวแล้ว
+                          </span>
+                          <div className="mt-1 flex items-center gap-1 text-[11px] text-slate-600">
+                            <Clock3 className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {new Date(rec.checkedInAt).toLocaleString("th-TH")}
+                            </span>
+                          </div>
+                          <div className="truncate text-[11px] text-slate-500">
+                            ผู้รายงาน/บันทึก: {rec.checkedInByName}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
+                          <XCircle className="h-3 w-3" />
+                          ยังไม่รายงานตัว
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="inline-flex shrink-0 items-center gap-1.5">
+                      <button
+                        onClick={() => setQrEntry(entry)}
+                        className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
+                        title="ดู QR Code"
+                        aria-label="ดู QR Code"
+                      >
+                        <QrCode className="h-4 w-4" />
+                      </button>
+                      {rec?.history?.length ? (
+                        <button
+                          onClick={() => setHistoryEntry(rec)}
+                          className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
+                          title="ดูประวัติการแก้ไข"
+                          aria-label="ดูประวัติการแก้ไข"
+                        >
+                          <History className="h-4 w-4" />
+                        </button>
+                      ) : null}
+                      {!isChecked ? (
+                        <button
+                          disabled={busyKey === entry.key}
+                          onClick={() => submitCheckin(entry, "checked_in")}
+                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          <UserCheck className="h-3.5 w-3.5" />
+                          เช็กอิน
+                        </button>
+                      ) : (
+                        <button
+                          disabled={busyKey === entry.key}
+                          onClick={() => submitCheckin(entry, "absent", true)}
+                          className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                        >
+                          ยกเลิกเช็กอิน
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </section>
+      </div>
+
+      {/* QR Code Modal */}
+      {qrEntry && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-bold text-purple-700">QR CHECK-IN PASS</span>
+              <button
+                onClick={() => setQrEntry(null)}
+                className="rounded-full bg-slate-100 p-1.5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mx-auto mb-3 flex h-56 w-56 items-center justify-center rounded-2xl border-2 border-purple-200 bg-white p-2 shadow-inner">
+              {qrDataUrl ? (
+                <img src={qrDataUrl} alt={`QR Check-in ${qrEntry.entryName}`} className="h-full w-full object-contain" />
+              ) : (
+                <div className="text-xs font-bold text-slate-400">กำลังสร้าง QR Code...</div>
+              )}
+            </div>
+            <p className="text-sm font-black text-slate-900">{qrEntry.entryName}</p>
+            <p className="text-xs font-semibold text-slate-500">
+              {qrEntry.org} · {qrEntry.category}
+            </p>
+            <p className="mt-2 break-all rounded-lg bg-slate-100 px-3 py-1.5 font-mono text-[10px] text-slate-600">
+              {qrTargetUrl || qrEntry.key}
+            </p>
+            {qrTargetUrl && (
+              <div className="mt-3 flex gap-2">
+                <Link
+                  href={`/checkin?key=${encodeURIComponent(qrEntry.key)}`}
+                  target="_blank"
+                  className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-purple-700 py-2 text-xs font-bold text-white hover:bg-purple-800"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  เปิดลิงก์เช็กอิน
+                </Link>
+                <a
+                  href={qrDataUrl}
+                  download={`qr-${qrEntry.org}-${qrEntry.category}.png`}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  บันทึกรูป
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* History Modal */}
+      {historyEntry && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-black">ประวัติการรายงานตัว</h3>
+              <button
+                onClick={() => setHistoryEntry(null)}
+                className="rounded-full bg-slate-100 p-1.5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-3 text-xs font-bold text-purple-700">{historyEntry.entryName}</p>
+            <div className="max-h-72 space-y-2 overflow-y-auto">
+              {historyEntry.history.map((h, i) => (
+                <div
+                  key={i}
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                >
+                  <div className="flex justify-between font-bold">
+                    <span className={h.status === "checked_in" ? "text-emerald-700" : "text-rose-700"}>
+                      {h.status === "checked_in" ? "รายงานตัวแล้ว" : "ยังไม่มา"}
+                    </span>
+                    <span className="text-slate-500">
+                      {new Date(h.at).toLocaleString("th-TH")}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-slate-600">ผู้บันทึก/รายงาน: {h.byName}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
