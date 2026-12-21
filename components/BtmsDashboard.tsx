@@ -1020,37 +1020,56 @@ export default function BtmsDashboard({
             )}
           </nav>
 
-          {user && (
-            <div className="mt-auto space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <ShieldCheck className="h-4 w-4 text-emerald-300" />
-                <span className="truncate">{user.displayName}</span>
-              </div>
-              <p className="text-xs text-purple-100/80">
-                {user.email} ·{" "}
-                {user.role === "admin"
-                  ? "ผู้ดูแลระบบ"
-                  : user.role === "referee"
-                  ? "กรรมการ"
-                  : "รออนุมัติสิทธิ์"}
-              </p>
-              <div className="flex gap-2">
+          <div className="mt-auto space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
+            {user ? (
+              <>
+                <div className="flex items-center gap-2 text-sm font-bold">
+                  <ShieldCheck className="h-4 w-4 text-emerald-300" />
+                  <span className="truncate">{user.displayName}</span>
+                </div>
+                <p className="text-xs text-purple-100/80">
+                  {user.email} ·{" "}
+                  {user.role === "admin"
+                    ? "ผู้ดูแลระบบ"
+                    : user.role === "referee"
+                    ? "กรรมการ"
+                    : "รออนุมัติสิทธิ์"}
+                </p>
+                <div className="flex gap-2">
+                  <Link
+                    href="/profile"
+                    className="flex flex-1 items-center justify-center rounded-xl bg-purple-600 py-2 text-xs font-bold text-white hover:bg-purple-500"
+                  >
+                    โปรไฟล์
+                  </Link>
+                  <button
+                    onClick={handleLogout}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-xs font-bold text-white hover:bg-white/20"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    ออก
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-sm font-bold">
+                  <Lock className="h-4 w-4 text-amber-300" />
+                  <span>โหมดผู้ชมทั่วไป</span>
+                </div>
+                <p className="text-xs leading-relaxed text-purple-100/80">
+                  เข้าสู่ระบบเพื่อบันทึกคะแนนและยืนยันผลการแข่งขัน
+                </p>
                 <Link
-                  href="/profile"
-                  className="flex flex-1 items-center justify-center rounded-xl bg-purple-600 py-2 text-xs font-bold text-white hover:bg-purple-500"
+                  href="/login"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-2.5 text-xs font-bold text-white shadow-lg shadow-purple-900/30 transition hover:bg-purple-500"
                 >
-                  โปรไฟล์
+                  <LogIn className="h-4 w-4" />
+                  เข้าสู่ระบบ
                 </Link>
-                <button
-                  onClick={handleLogout}
-                  className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-xs font-bold text-white hover:bg-white/20"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  ออก
-                </button>
-              </div>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </aside>
 
         {/* Main */}
