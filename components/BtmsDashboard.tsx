@@ -2076,7 +2076,7 @@ export default function BtmsDashboard({
                         <button
                           type="button"
                           disabled={saving}
-                          onClick={() => saveScore({ rubbers: draftRubbers })}
+                          onClick={() => saveScore({ rubbers: draftRubbers, keepOpen: true })}
                           className="flex-1 rounded-xl bg-purple-700 py-3 text-sm font-bold text-white hover:bg-purple-800 disabled:opacity-60"
                         >
                           {saving ? "กำลังบันทึก..." : "บันทึกผลประเภททีม"}
@@ -2214,15 +2214,22 @@ export default function BtmsDashboard({
                           onClick={() =>
                             saveScore({
                               status: "live",
+                              keepOpen: true,
                               scoreA:
-                                draftScoreA === "" ? null : Number(draftScoreA),
+                                draftScoreA === "" ? 0 : Number(draftScoreA),
                               scoreB:
-                                draftScoreB === "" ? null : Number(draftScoreB),
+                                draftScoreB === "" ? 0 : Number(draftScoreB),
                             })
                           }
-                          className="flex-1 rounded-xl border border-purple-200 bg-purple-50 py-3 text-xs font-bold text-purple-800 hover:bg-purple-100"
+                          className={`flex-1 rounded-xl border py-3 text-xs font-bold transition ${
+                            selectedMatch.status === "live"
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                              : "border-purple-200 bg-purple-50 text-purple-800 hover:bg-purple-100"
+                          }`}
                         >
-                          บันทึกเป็นกำลังแข่งขัน (LIVE)
+                          {selectedMatch.status === "live"
+                            ? "● กำลังแข่งขัน (LIVE)"
+                            : "บันทึกเป็นกำลังแข่งขัน (LIVE)"}
                         </button>
                         <button
                           type="button"
