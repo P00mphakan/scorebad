@@ -10,7 +10,6 @@ import {
   Lock,
   LogIn,
   Mail,
-  ShieldCheck,
   UserPlus,
 } from "lucide-react";
 
@@ -161,33 +160,6 @@ export default function LoginPage() {
             <UserPlus className="h-4 w-4" />
             สมัครสมาชิกทีมผู้จัด (รอ Admin อนุมัติสิทธิ์)
           </Link>
-
-          <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
-            <div className="mb-1.5 flex items-center gap-1.5 font-bold text-slate-800">
-              <ShieldCheck className="h-4 w-4 text-purple-700" />
-              บัญชีผู้ดูแลเริ่มต้น
-            </div>
-            <p className="leading-5">
-              Admin:{" "}
-              <code className="rounded bg-white px-1.5 py-0.5 font-bold text-slate-900">
-                admin@cmu.ac.th
-              </code>{" "}
-              /{" "}
-              <code className="rounded bg-white px-1.5 py-0.5 font-bold text-slate-900">
-                btms2026
-              </code>
-            </p>
-            <p className="mt-1 leading-5">
-              Referee:{" "}
-              <code className="rounded bg-white px-1.5 py-0.5 font-bold text-slate-900">
-                referee@cmu.ac.th
-              </code>{" "}
-              /{" "}
-              <code className="rounded bg-white px-1.5 py-0.5 font-bold text-slate-900">
-                ref2026
-              </code>
-            </p>
-          </div>
         </div>
       </div>
     </main>
