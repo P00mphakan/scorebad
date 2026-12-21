@@ -109,6 +109,7 @@ export default function BracketTree({
 }) {
   const [halfFilter, setHalfFilter] = useState<"ALL" | "TOP" | "BOTTOM">("ALL");
   const [startRoundIdx, setStartRoundIdx] = useState<number>(0);
+  const [compactStack, setCompactStack] = useState<boolean>(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [activeRoundIdx, setActiveRoundIdx] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
@@ -123,7 +124,11 @@ export default function BracketTree({
   }, [firstMatchId]);
 
   useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth < 768);
+    const check = () => {
+      const mobile = window.innerWidth < 768;
+      setIsMobile(mobile);
+      if (mobile) setCompactStack(true);
+    };
     check();
     window.addEventListener("resize", check);
     return () => window.removeEventListener("resize", check);
@@ -180,16 +185,27 @@ export default function BracketTree({
 
   const cardH = isTeam ? TEAM_CARD_H : PAIR_CARD_H;
   const unitH = cardH + BASE_GAP;
+  const activeColCount =
+    isMobile && compactStack
+      ? visibleRounds[Math.min(activeRoundIdx, Math.max(0, visibleRounds.length - 1))]?.items
+          .length ?? 1
+      : visibleRounds[0]?.items.length ?? 1;
   const baseCount = visibleRounds[0]?.items.length ?? 1;
-  const totalH = Math.max(baseCount * unitH, 260);
+  const totalH = Math.max(
+    (isMobile && compactStack ? activeColCount : baseCount) * unitH,
+    180
+  );
+  const svgH = Math.max(baseCount * unitH, 180);
   const championSlot = rounds[rounds.length - 1]?.items[0]?.winnerSlot ?? null;
 
-  // Precompute center Y of every match in every visible round
+  // Precompute center Y of every match in every visible round.
+  // In compactStack mode (default on Mobile!), EVERY round packs matches tightly from the top
+  // with the exact same 8px gap as Round 64 — so #57, #58, #59, #60 sit together on ONE screen!
   const centerYs = useMemo(() => {
     const res: number[][] = [];
     for (let r = 0; r < visibleRounds.length; r++) {
       const count = visibleRounds[r].items.length;
-      if (r === 0) {
+      if (r === 0 || compactStack) {
         res.push(Array.from({ length: count }, (_, i) => i * unitH + cardH / 2));
       } else {
         const prev = res[r - 1];
@@ -203,7 +219,7 @@ export default function BracketTree({
       }
     }
     return res;
-  }, [visibleRounds, unitH, cardH]);
+  }, [visibleRounds, unitH, cardH, compactStack]);
 
   const showChampion = halfFilter === "ALL" || !supportsHalf;
 
@@ -251,31 +267,44 @@ export default function BracketTree({
           )}
         </div>
 
-        {supportsHalf && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-bold text-slate-500">ส่วน:</span>
-            {(
-              [
-                ["ALL", "ทั้งหมด"],
-                ["TOP", "ครึ่งบน"],
-                ["BOTTOM", "ครึ่งล่าง"],
-              ] as const
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setHalfFilter(val)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                  halfFilter === val
-                    ? "bg-slate-800 text-white"
-                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setCompactStack((v) => !v)}
+            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+              compactStack
+                ? "bg-emerald-700 text-white shadow-sm"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-emerald-50"
+            }`}
+          >
+            {compactStack ? "เรียงชิดทุกรอบ ✓" : "เรียงชิดทุกรอบ"}
+          </button>
+          {supportsHalf && (
+            <>
+              <span className="ml-1 text-xs font-bold text-slate-500">ส่วน:</span>
+              {(
+                [
+                  ["ALL", "ทั้งหมด"],
+                  ["TOP", "ครึ่งบน"],
+                  ["BOTTOM", "ครึ่งล่าง"],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setHalfFilter(val)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                    halfFilter === val
+                      ? "bg-slate-800 text-white"
+                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Mobile Round Jump Strip */}
@@ -344,7 +373,10 @@ export default function BracketTree({
           </div>
 
           {/* Bracket Grid + SVG Connectors */}
-          <div className="flex items-stretch" style={{ height: totalH }}>
+          <div
+            className="flex items-stretch overflow-y-hidden transition-[height] duration-300 ease-out"
+            style={{ height: totalH }}
+          >
             {visibleRounds.map((r, rIdx) => {
               const nextR = visibleRounds[rIdx + 1];
               const colCenters = centerYs[rIdx];
@@ -531,8 +563,8 @@ export default function BracketTree({
                   {nextR && (
                     <svg
                       width={CONN_W}
-                      height={totalH}
-                      className="shrink-0 overflow-visible"
+                      height={isMobile && compactStack ? totalH : svgH}
+                      className="shrink-0 overflow-hidden"
                       aria-hidden="true"
                     >
                       {nextR.items.map((_, j) => {
@@ -548,6 +580,29 @@ export default function BracketTree({
                         const doneBot =
                           mBot?.status === "finished" || mBot?.status === "bye";
                         const midX = CONN_W / 2;
+
+                        if (compactStack) {
+                          return (
+                            <g key={j}>
+                              <path
+                                d={`M 0 ${yTop} C ${midX} ${yTop}, ${midX} ${yMid}, ${CONN_W - 2} ${yMid}`}
+                                fill="none"
+                                stroke={doneTop ? "#16a34a" : "#cbd5e1"}
+                                strokeWidth={doneTop ? 2 : 1.3}
+                                strokeOpacity={doneTop ? 0.9 : 0.6}
+                              />
+                              {yBot !== undefined && (
+                                <path
+                                  d={`M 0 ${yBot} C ${midX} ${yBot}, ${midX} ${yMid}, ${CONN_W - 2} ${yMid}`}
+                                  fill="none"
+                                  stroke={doneBot ? "#16a34a" : "#cbd5e1"}
+                                  strokeWidth={doneBot ? 2 : 1.3}
+                                  strokeOpacity={doneBot ? 0.9 : 0.6}
+                                />
+                              )}
+                            </g>
+                          );
+                        }
 
                         return (
                           <g key={j}>
