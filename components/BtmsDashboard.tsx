@@ -626,6 +626,29 @@ export default function BtmsDashboard({
       court: draftCourt,
       expectedVersion: liveVersionRef.current || selectedMatch.version,
     };
+
+    // Optimistic UI update so match cards & results respond immediately (0ms)
+    if (restPayload.action !== "reset") {
+      setMatches((prev) =>
+        prev.map((m) => {
+          if (m.id !== selectedMatch.id) return m;
+          const nextStatus = restPayload.status ?? m.status;
+          const nextScoreA =
+            restPayload.scoreA !== undefined ? restPayload.scoreA : m.scoreA;
+          const nextScoreB =
+            restPayload.scoreB !== undefined ? restPayload.scoreB : m.scoreB;
+          return {
+            ...m,
+            status: nextStatus,
+            scoreA: nextScoreA,
+            scoreB: nextScoreB,
+            rubbers: restPayload.rubbers ?? m.rubbers,
+            court: draftCourt,
+            updatedAt: new Date().toISOString(),
+          };
+        })
+      );
+    }
     try {
       if (!navigator.onLine) {
         throw new Error("OFFLINE");
@@ -760,16 +783,53 @@ export default function BtmsDashboard({
 
   function handleLogoFilePick(file?: File) {
     if (!file || !editingOrg) return;
-    if (file.size > 1_800_000) {
-      setOrgSaveMsg("ไฟล์ภาพใหญ่เกิน 1.8MB กรุณาย่อขนาดภาพก่อนอัปโหลด");
+    if (file.size > 5_000_000) {
+      setOrgSaveMsg("ไฟล์ภาพใหญ่เกิน 5MB กรุณาเลือกไฟล์ที่เล็กลง");
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setEditingOrg((prev) => (prev ? { ...prev, logoUrl: reader.result as string } : null));
+      const rawUrl = typeof reader.result === "string" ? reader.result : null;
+      if (!rawUrl) return;
+      // SVG stays crisp and tiny as-is
+      if (file.type === "image/svg+xml" && rawUrl.length < 150_000) {
+        setEditingOrg((prev) => (prev ? { ...prev, logoUrl: rawUrl } : null));
         setOrgSaveMsg(null);
+        return;
       }
+      // Auto-resize raster logos to max 200x200px (~10-25KB) for fast page loads
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 200;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.clearRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            let compressed = canvas.toDataURL("image/webp", 0.85);
+            if (!compressed.startsWith("data:image/webp")) {
+              compressed = canvas.toDataURL("image/png");
+            }
+            setEditingOrg((prev) => (prev ? { ...prev, logoUrl: compressed } : null));
+            setOrgSaveMsg(null);
+            return;
+          }
+        } catch {
+          // fallback below
+        }
+        setEditingOrg((prev) => (prev ? { ...prev, logoUrl: rawUrl } : null));
+        setOrgSaveMsg(null);
+      };
+      img.onerror = () => {
+        setOrgSaveMsg("ไม่สามารถอ่านไฟล์ภาพนี้ได้");
+      };
+      img.src = rawUrl;
     };
     reader.readAsDataURL(file);
   }
@@ -961,6 +1021,7 @@ export default function BtmsDashboard({
               <div className="space-y-1">
                 <Link
                   href="/display"
+                  prefetch={false}
                   className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
                 >
                   <Tv2 className="h-4 w-4 shrink-0 text-emerald-300" />
@@ -971,6 +1032,7 @@ export default function BtmsDashboard({
                     <Link
                       key={c.number}
                       href={`/display/${c.number}`}
+                      prefetch={false}
                       className="rounded-lg bg-white/10 py-1 text-center text-[10px] font-bold text-purple-100 hover:bg-emerald-600 hover:text-white"
                     >
                       C{c.number}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Medal, X } from "lucide-react";
 import type { BracketSlot, HydratedMatch } from "@/lib/types";
 
@@ -15,6 +15,10 @@ export function OrgLogo({
 }) {
   const [failed, setFailed] = useState(false);
   const src = org && org !== "-" ? logos[org] ?? logos[org.toUpperCase()] : undefined;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   const boxCls =
     size === "xs"
@@ -41,6 +45,8 @@ export function OrgLogo({
         <img
           src={src}
           alt={org}
+          loading="lazy"
+          decoding="async"
           className="h-full w-full object-contain"
           onError={() => setFailed(true)}
         />
@@ -96,7 +102,7 @@ const TEAM_CARD_H = 108;
 const PAIR_CARD_H = 82;
 const BASE_GAP = 8;
 
-export default function BracketTree({
+function BracketTree({
   matches,
   isTeam,
   logos,
@@ -720,3 +726,5 @@ export default function BracketTree({
     </div>
   );
 }
+
+export default memo(BracketTree);

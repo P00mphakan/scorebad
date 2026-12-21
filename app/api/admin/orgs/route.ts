@@ -33,11 +33,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "กรุณาระบุรหัสหน่วยงาน" }, { status: 400 });
   }
 
-  const logoUrl = (body.logoUrl ?? "").trim();
-  // Limit uploaded data URLs to ~2MB so JSON/Upstash stays fast
-  if (logoUrl.length > 2_800_000) {
+  const existingOverrides = await readOrgOverrides();
+  let logoUrl = (body.logoUrl ?? "").trim();
+  if (logoUrl.startsWith("/api/org-logo/")) {
+    logoUrl = existingOverrides[code]?.logoUrl ?? "";
+  }
+  // Limit uploaded data URLs to ~600KB (client auto-resizes to 200x200px ~15-30KB)
+  if (logoUrl.length > 1_200_000) {
     return NextResponse.json(
-      { error: "ขนาดไฟล์โลโก้ใหญ่เกินไป (กรุณาใช้ไฟล์ไม่เกิน 2MB)" },
+      { error: "ขนาดไฟล์โลโก้ใหญ่เกินไป กรุณาเลือกไฟล์ภาพใหม่" },
       { status: 400 }
     );
   }
@@ -60,7 +64,6 @@ export async function POST(req: Request) {
   });
 
   return NextResponse.json({
-    overrides,
     ...mergeOrgMaps(overrides),
   });
 }

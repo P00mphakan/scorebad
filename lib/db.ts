@@ -54,27 +54,58 @@ async function upstashCommand<T = unknown>(command: unknown[]): Promise<T> {
   return data.result;
 }
 
+// Short per-instance hot cache for mostly-static metadata keys (invalidated on write)
+const HOT_CACHE_TTL_MS: Record<string, number> = {
+  orgs: 15_000,
+  courts: 15_000,
+  tournaments: 15_000,
+};
+
+const hotCache = new Map<string, { value: unknown; expiresAt: number }>();
+
 export async function dbGetJson<T>(key: string, fallback: T): Promise<T> {
+  const ttl = HOT_CACHE_TTL_MS[key];
+  if (ttl) {
+    const cached = hotCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value as T;
+    }
+  }
+
+  let result: T = fallback;
   if (isUpstashConfigured()) {
     try {
       const raw = await upstashCommand<string | null>(["GET", `cmu-badminton:${key}`]);
-      if (!raw) return fallback;
-      return JSON.parse(raw) as T;
+      if (raw) {
+        result = JSON.parse(raw) as T;
+      }
     } catch {
       return fallback;
     }
+  } else {
+    if (!ensureDataDir()) return fallback;
+    const filePath = path.join(LOCAL_DATA_DIR, `${key}.json`);
+    if (fs.existsSync(filePath)) {
+      try {
+        result = JSON.parse(fs.readFileSync(filePath, "utf8")) as T;
+      } catch {
+        return fallback;
+      }
+    }
   }
-  if (!ensureDataDir()) return fallback;
-  const filePath = path.join(LOCAL_DATA_DIR, `${key}.json`);
-  if (!fs.existsSync(filePath)) return fallback;
-  try {
-    return JSON.parse(fs.readFileSync(filePath, "utf8")) as T;
-  } catch {
-    return fallback;
+
+  if (ttl) {
+    hotCache.set(key, { value: result, expiresAt: Date.now() + ttl });
   }
+  return result;
 }
 
 export async function dbSetJson<T>(key: string, value: T): Promise<void> {
+  if (HOT_CACHE_TTL_MS[key]) {
+    hotCache.set(key, { value, expiresAt: Date.now() + HOT_CACHE_TTL_MS[key] });
+  } else {
+    hotCache.delete(key);
+  }
   if (isUpstashConfigured()) {
     await upstashCommand(["SET", `cmu-badminton:${key}`, JSON.stringify(value)]);
     return;

@@ -23,7 +23,15 @@ export function mergeOrgMaps(
 
   for (const [code, ov] of Object.entries(overrides)) {
     if (ov.name?.trim()) names[code] = ov.name.trim();
-    if (ov.logoUrl?.trim()) logos[code] = ov.logoUrl.trim();
+    if (ov.logoUrl?.trim()) {
+      const trimmed = ov.logoUrl.trim();
+      if (trimmed.startsWith("data:image/")) {
+        const ver = encodeURIComponent(ov.updatedAt ?? "1");
+        logos[code] = `/api/org-logo/${encodeURIComponent(code)}?v=${ver}`;
+      } else {
+        logos[code] = trimmed;
+      }
+    }
     if (ov.shortName?.trim()) shortNames[code] = ov.shortName.trim();
   }
 
