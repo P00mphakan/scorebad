@@ -139,6 +139,9 @@ export default function BtmsDashboard({
   const [category, setCategory] = useState<CategoryId>("TEAM");
   const [scheduleDayFilter, setScheduleDayFilter] = useState<string>("ALL");
   const [scheduleCatFilter, setScheduleCatFilter] = useState<CategoryId | "ALL">("ALL");
+  const [resultsCatFilter, setResultsCatFilter] = useState<CategoryId | "ALL">("ALL");
+  const [resultsDateFilter, setResultsDateFilter] = useState<string>("ALL");
+  const [resultsQuery, setResultsQuery] = useState<string>("");
   const [hidePastMatches, setHidePastMatches] = useState<boolean>(false);
   const [query, setQuery] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -353,13 +356,43 @@ export default function BtmsDashboard({
     return { upcomingSchedule: upcoming, pastSchedule: past };
   }, [matches, scheduleCatFilter, scheduleDayFilter, nowBeKey]);
 
-  const recordedMatches = useMemo(
-    () =>
-      matches
-        .filter((m) => m.status === "live" || m.status === "finished")
-        .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "")),
-    [matches]
-  );
+  const recordedMatches = useMemo(() => {
+    const q = resultsQuery.trim().toLowerCase();
+    return matches
+      .filter((m) => m.status === "live" || m.status === "finished")
+      .filter((m) => (resultsCatFilter === "ALL" ? true : m.category === resultsCatFilter))
+      .filter((m) =>
+        resultsDateFilter === "ALL" ? true : m.schedule?.date === resultsDateFilter
+      )
+      .filter((m) => {
+        if (!q) return true;
+        const hay = [
+          m.id,
+          m.category,
+          m.round,
+          m.teamA?.name ?? "",
+          m.teamA?.org ?? "",
+          orgNames[m.teamA?.org ?? ""] ?? getOrgFullName(m.teamA?.org ?? ""),
+          m.teamB?.name ?? "",
+          m.teamB?.org ?? "",
+          orgNames[m.teamB?.org ?? ""] ?? getOrgFullName(m.teamB?.org ?? ""),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(q);
+      })
+      .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+  }, [matches, resultsCatFilter, resultsDateFilter, resultsQuery, orgNames]);
+
+  const uniqueDates = useMemo(() => {
+    const s = new Set<string>();
+    for (const m of matches) {
+      if (m.schedule?.date) s.add(m.schedule.date);
+    }
+    return [...s].sort(
+      (a, b) => parseScheduleSortKey(a, "00.00") - parseScheduleSortKey(b, "00.00")
+    );
+  }, [matches]);
 
   // Organizations directory
   const orgDirectory = useMemo(() => {
@@ -1194,10 +1227,56 @@ export default function BtmsDashboard({
             {/* TAB 2: RESULTS */}
             {activeTab === "ผลการแข่งขัน" && (
               <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
-                <h2 className="mb-4 flex items-center gap-2 text-lg font-black">
-                  <Activity className="h-5 w-5 text-emerald-600" />
-                  ผลการแข่งขันที่บันทึกแล้ว ({recordedMatches.length})
-                </h2>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-lg font-black">
+                      <Activity className="h-5 w-5 text-emerald-600" />
+                      ผลการแข่งขันที่บันทึกแล้ว ({recordedMatches.length})
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      เรียงจากแมตช์ที่จบล่าสุดขึ้นบนสุด (จบก่อนอยู่ด้านล่าง)
+                    </p>
+                  </div>
+                </div>
+
+                {/* Filters: Search + Category + Date */}
+                <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={resultsQuery}
+                      onChange={(e) => setResultsQuery(e.target.value)}
+                      placeholder="ค้นหาชื่อนักกีฬา, ทีม หรือหน่วยงาน (เช่น DENT, ทันต)..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-xs outline-none focus:border-purple-500 focus:bg-white"
+                    />
+                  </div>
+                  <select
+                    value={resultsCatFilter}
+                    onChange={(e) =>
+                      setResultsCatFilter(e.target.value as CategoryId | "ALL")
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">ทุกประเภทการแข่งขัน</option>
+                    {CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.shortName} - {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={resultsDateFilter}
+                    onChange={(e) => setResultsDateFilter(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">ทุกวันที่แข่งขัน</option>
+                    {uniqueDates.map((d) => (
+                      <option key={d} value={d}>
+                        {formatThaiDate(d)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
                 {recordedMatches.length === 0 ? (
                   <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 p-10 text-center">
@@ -1231,6 +1310,9 @@ export default function BtmsDashboard({
                               {m.id} · {m.round}
                               {m.schedule
                                 ? ` · ${formatThaiDate(m.schedule.date)} เวลา ${m.schedule.time}`
+                                : ""}
+                              {m.updatedAt
+                                ? ` · บันทึกล่าสุด ${new Date(m.updatedAt).toLocaleTimeString("th-TH")}`
                                 : ""}
                             </p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm font-black">
