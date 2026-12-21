@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { hydrateMatches } from "@/lib/data";
-import { readOverlaysAsync } from "@/lib/store";
-import { TOURNAMENT_COURTS, type HydratedMatch } from "@/lib/types";
+import { readCourts, readOverlaysAsync } from "@/lib/store";
+import type { HydratedMatch } from "@/lib/types";
 
 function sortKey(m: HydratedMatch): number {
   const date = m.schedule?.date;
@@ -21,21 +21,26 @@ function sortKey(m: HydratedMatch): number {
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const courtParam = searchParams.get("court");
-  const all = hydrateMatches(await readOverlaysAsync());
+  const [overlays, allCourts] = await Promise.all([
+    readOverlaysAsync(),
+    readCourts(),
+  ]);
+  const activeCourts = allCourts.filter((c) => c.active);
+  const all = hydrateMatches(overlays).map(({ updatedBy: _u, ...safe }) => safe);
   const playable = all.filter((m) => m.status !== "bye");
 
-  const courts = courtParam
-    ? [Number(courtParam)].filter((n) => !Number.isNaN(n))
-    : [...TOURNAMENT_COURTS];
+  const targetCourts = courtParam
+    ? allCourts.filter((c) => c.number === Number(courtParam))
+    : activeCourts;
 
-  const byCourt = courts.map((court) => {
-    const live = playable.filter((m) => m.court === court && m.status === "live");
+  const byCourt = targetCourts.map((cfg) => {
+    const live = playable.filter((m) => m.court === cfg.number && m.status === "live");
     const finished = playable
-      .filter((m) => m.court === court && m.status === "finished")
+      .filter((m) => m.court === cfg.number && m.status === "finished")
       .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
       .slice(0, 5);
     const next = playable
-      .filter((m) => m.court === court && m.status === "pending")
+      .filter((m) => m.court === cfg.number && m.status === "pending")
       .sort((a, b) => {
         const ka = sortKey(a);
         const kb = sortKey(b);
@@ -43,7 +48,14 @@ export async function GET(req: Request) {
         return (a.schedule?.orderPlay ?? 999) - (b.schedule?.orderPlay ?? 999);
       })
       .slice(0, 5);
-    return { court, live, finished, next };
+    return {
+      court: cfg.number,
+      name: cfg.name,
+      active: cfg.active,
+      live,
+      finished,
+      next,
+    };
   });
 
   const allLive = playable.filter((m) => m.status === "live");
@@ -54,6 +66,7 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     updatedAt: new Date().toISOString(),
+    availableCourts: activeCourts,
     courts: byCourt,
     allLive,
     recentFinished,

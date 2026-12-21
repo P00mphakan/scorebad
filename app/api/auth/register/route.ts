@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { registerOrganizerAccount } from "@/lib/auth";
 import { publishRealtimeEvent } from "@/lib/realtime";
+import { checkRateLimit, verifySameOrigin } from "@/lib/security";
 
 export async function POST(req: Request) {
+  const csrf = verifySameOrigin(req);
+  if (csrf) return csrf;
+  const limited = checkRateLimit(req, "auth_register", 6, 10 * 60 * 1000);
+  if (limited) return limited;
   try {
     const body = (await req.json()) as {
       email?: string;

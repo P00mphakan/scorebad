@@ -4,7 +4,7 @@ import DayPlayAdmin from "@/components/DayPlayAdmin";
 import { getServerSession } from "@/lib/auth";
 import { hydrateMatches } from "@/lib/data";
 import { mergeOrgMaps } from "@/lib/orgs";
-import { readCheckins, readOrgOverrides, readOverlaysAsync } from "@/lib/store";
+import { readCheckins, readCourts, readOrgOverrides, readOverlaysAsync } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -42,10 +42,11 @@ export default async function DayPlayPage() {
     );
   }
 
-  const [overlays, checkins, orgOverrides] = await Promise.all([
+  const [overlays, checkins, orgOverrides, courts] = await Promise.all([
     readOverlaysAsync(),
     readCheckins(),
     readOrgOverrides(),
+    readCourts(),
   ]);
   const matches = hydrateMatches(overlays);
   const { logos } = mergeOrgMaps(orgOverrides);
@@ -56,6 +57,7 @@ export default async function DayPlayPage() {
       initialMatches={matches}
       initialCheckins={checkins}
       orgLogos={logos}
+      initialCourts={courts}
     />
   );
 }

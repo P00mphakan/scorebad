@@ -18,9 +18,9 @@ import {
 import { OrgLogo, formatThaiDate } from "@/components/BracketTree";
 import {
   CATEGORIES,
-  TOURNAMENT_COURTS,
   type CategoryId,
   type CheckinRecord,
+  type CourtConfig,
   type HydratedMatch,
   type SessionUser,
 } from "@/lib/types";
@@ -53,14 +53,18 @@ export default function DayPlayAdmin({
   initialMatches,
   initialCheckins,
   orgLogos,
+  initialCourts,
 }: {
   user: SessionUser;
   initialMatches: HydratedMatch[];
   initialCheckins: Record<string, CheckinRecord>;
   orgLogos: Record<string, string>;
+  initialCourts: CourtConfig[];
 }) {
   const [matches, setMatches] = useState<HydratedMatch[]>(initialMatches);
   const [checkins, setCheckins] = useState<Record<string, CheckinRecord>>(initialCheckins);
+  const [courts, setCourts] = useState<CourtConfig[]>(initialCourts);
+  const activeCourts = useMemo(() => courts.filter((c) => c.active), [courts]);
   const [catFilter, setCatFilter] = useState<CategoryId | "ALL">("ALL");
   const [courtFilter, setCourtFilter] = useState<number | "UNASSIGNED" | "ALL">("ALL");
   const [query, setQuery] = useState("");
@@ -115,9 +119,16 @@ export default function DayPlayAdmin({
       }
     };
     const es = new EventSource("/api/realtime");
-    es.onmessage = (ev) => {
+    es.onmessage = async (ev) => {
       try {
         const msg = JSON.parse(ev.data) as { type?: string };
+        if (msg.type === "courts_updated") {
+          const r = await fetch("/api/admin/courts", { cache: "no-store" });
+          if (r.ok) {
+            const d = (await r.json()) as { courts?: CourtConfig[] };
+            if (d.courts) setCourts(d.courts);
+          }
+        }
         if (
           msg.type === "match_updated" ||
           msg.type === "score_event" ||
@@ -182,15 +193,15 @@ export default function DayPlayAdmin({
       });
   }, [dayMatches, catFilter, courtFilter, query]);
 
-  // Per-court summary for the selected date
+  // Per-court summary for the selected date (dynamic active courts)
   const courtSummary = useMemo(() => {
-    return TOURNAMENT_COURTS.map((court) => {
-      const live = dayMatches.filter((m) => m.court === court && m.status === "live");
-      const queued = dayMatches.filter((m) => m.court === court && m.status === "pending");
-      const finished = dayMatches.filter((m) => m.court === court && m.status === "finished");
-      return { court, live, queued, finished };
+    return activeCourts.map((cfg) => {
+      const live = dayMatches.filter((m) => m.court === cfg.number && m.status === "live");
+      const queued = dayMatches.filter((m) => m.court === cfg.number && m.status === "pending");
+      const finished = dayMatches.filter((m) => m.court === cfg.number && m.status === "finished");
+      return { court: cfg.number, name: cfg.name, live, queued, finished };
     });
-  }, [dayMatches]);
+  }, [dayMatches, activeCourts]);
 
   function getCheckinState(category: CategoryId, name?: string): "checked_in" | "partial" | "none" {
     if (!name || name === "Bye") return "none";
@@ -250,11 +261,15 @@ export default function DayPlayAdmin({
       showToast("ทุกแมตช์ที่รอแข่งของวันนี้ถูกจัดสนามครบแล้ว");
       return;
     }
+    if (activeCourts.length === 0) {
+      showToast("ไม่มีสนามที่เปิดใช้งานอยู่");
+      return;
+    }
     setBulkBusy(true);
     try {
       const assignments = unassigned.map((m, idx) => ({
         matchId: m.id,
-        court: TOURNAMENT_COURTS[idx % TOURNAMENT_COURTS.length],
+        court: activeCourts[idx % activeCourts.length].number,
       }));
       const res = await fetch("/api/matches", {
         method: "POST",
@@ -474,9 +489,9 @@ export default function DayPlayAdmin({
             >
               <option value="ALL">ทุกสนาม</option>
               <option value="UNASSIGNED">ยังไม่ระบุสนาม</option>
-              {TOURNAMENT_COURTS.map((c) => (
-                <option key={c} value={c}>
-                  เฉพาะสนาม {c}
+              {activeCourts.map((c) => (
+                <option key={c.number} value={c.number}>
+                  เฉพาะ {c.name}
                 </option>
               ))}
             </select>
@@ -606,19 +621,19 @@ export default function DayPlayAdmin({
                         >
                           ไม่ระบุ
                         </button>
-                        {TOURNAMENT_COURTS.map((c) => (
+                        {activeCourts.map((c) => (
                           <button
-                            key={c}
+                            key={c.number}
                             type="button"
                             disabled={isBusy}
-                            onClick={() => assignCourt(m.id, c)}
+                            onClick={() => assignCourt(m.id, c.number)}
                             className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                              m.court === c
+                              m.court === c.number
                                 ? "bg-purple-700 text-white shadow-sm"
                                 : "border border-slate-200 bg-white text-slate-700 hover:border-purple-400 hover:bg-purple-50"
                             }`}
                           >
-                            สนาม {c}
+                            {c.name}
                           </button>
                         ))}
                       </div>

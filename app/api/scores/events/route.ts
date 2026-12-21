@@ -12,6 +12,10 @@ import {
 import type { RubberScore } from "@/lib/types";
 
 export async function GET(req: Request) {
+  const user = await getServerSession();
+  if (!user || user.role === "pending") {
+    return NextResponse.json({ error: "กรุณาเข้าสู่ระบบเพื่อดูประวัติคะแนน" }, { status: 401 });
+  }
   const { searchParams } = new URL(req.url);
   const matchId = searchParams.get("matchId");
   const events = await readScoreEvents();

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Lock } from "lucide-react";
 import UsersAdmin from "@/components/UsersAdmin";
 import { getServerSession, listPublicUsers } from "@/lib/auth";
+import { readCourts } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -39,5 +40,6 @@ export default async function AdminUsersPage() {
     );
   }
 
-  return <UsersAdmin currentUser={user} initialUsers={await listPublicUsers()} />;
+  const [users, courts] = await Promise.all([listPublicUsers(), readCourts()]);
+  return <UsersAdmin currentUser={user} initialUsers={users} initialCourts={courts} />;
 }

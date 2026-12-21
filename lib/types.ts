@@ -61,8 +61,30 @@ export type BaseMatchDef = {
   schedule?: MatchSchedule;
 };
 
-export const TOURNAMENT_COURTS = [1, 3, 4, 6] as const;
-export type CourtNumber = (typeof TOURNAMENT_COURTS)[number];
+export const TOURNAMENT_COURTS = [1, 2, 3, 4, 5, 6] as const;
+export type CourtNumber = number;
+
+export type CourtConfig = {
+  number: number;
+  name: string;
+  active: boolean;
+};
+
+export type TournamentRecord = {
+  id: string;
+  name: string;
+  season: string; // e.g. "2569"
+  status: "active" | "archived" | "draft";
+  teamDates: string[];
+  pairDates: string[];
+  createdAt: string;
+  archivedAt?: string;
+  summary?: {
+    totalMatches: number;
+    finishedMatches: number;
+    champions: { category: string; winner: string; org: string }[];
+  };
+};
 
 export type MatchResultOverlay = {
   status: "pending" | "live" | "finished";

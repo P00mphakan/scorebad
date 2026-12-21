@@ -3,18 +3,22 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
 import { BASE_MATCH_MAP, hydrateMatches, summarizeTeamRubbers } from "@/lib/data";
 import { publishRealtimeEvent } from "@/lib/realtime";
+import { verifySameOrigin } from "@/lib/security";
 import {
   appendScoreEvent,
   deleteOverlayAsync,
+  readCourts,
   readOverlaysAsync,
   writeOverlayAsync,
 } from "@/lib/store";
-import { TOURNAMENT_COURTS, type RubberScore } from "@/lib/types";
+import type { RubberScore } from "@/lib/types";
 
 export async function POST(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrf = verifySameOrigin(req);
+  if (csrf) return csrf;
   const user = await getServerSession();
   if (!user) {
     return NextResponse.json(
@@ -68,14 +72,14 @@ export async function POST(
   }
 
   const targetCourt = body.court !== undefined ? body.court : prev?.court ?? null;
-  if (
-    targetCourt !== null &&
-    !TOURNAMENT_COURTS.includes(targetCourt as (typeof TOURNAMENT_COURTS)[number])
-  ) {
-    return NextResponse.json(
-      { error: `กรุณาเลือกสนามที่เปิดแข่งขันเท่านั้น (${TOURNAMENT_COURTS.join(", ")})` },
-      { status: 400 }
-    );
+  if (targetCourt !== null) {
+    const activeCourts = (await readCourts()).filter((c) => c.active).map((c) => c.number);
+    if (!activeCourts.includes(targetCourt)) {
+      return NextResponse.json(
+        { error: `กรุณาเลือกสนามที่เปิดแข่งขันเท่านั้น (${activeCourts.join(", ")})` },
+        { status: 400 }
+      );
+    }
   }
 
   if (
@@ -226,6 +230,9 @@ export async function POST(
       note: agg.summary,
     });
 
+    const hydratedAll = hydrateMatches(nextOverlays);
+    const updatedMatch = hydratedAll.find((m) => m.id === matchId);
+
     publishRealtimeEvent({
       type: agg.status === "finished" ? "match_finished" : "match_updated",
       tournamentId: "cmu-badminton-2569",
@@ -233,11 +240,13 @@ export async function POST(
       court: targetCourt,
       version: nextVersion,
       timestamp: now,
+      payload: { match: updatedMatch },
     });
 
     return NextResponse.json({
       version: nextVersion,
-      matches: hydrateMatches(nextOverlays),
+      updatedMatch,
+      matches: hydratedAll,
     });
   }
 
@@ -317,6 +326,9 @@ export async function POST(
     timestamp: now,
   });
 
+  const hydratedAll = hydrateMatches(nextOverlays);
+  const updatedMatch = hydratedAll.find((m) => m.id === matchId);
+
   publishRealtimeEvent({
     type: desiredStatus === "finished" ? "match_finished" : "match_updated",
     tournamentId: "cmu-badminton-2569",
@@ -324,10 +336,12 @@ export async function POST(
     court: targetCourt,
     version: nextVersion,
     timestamp: now,
+    payload: { match: updatedMatch },
   });
 
   return NextResponse.json({
     version: nextVersion,
-    matches: hydrateMatches(nextOverlays),
+    updatedMatch,
+    matches: hydratedAll,
   });
 }

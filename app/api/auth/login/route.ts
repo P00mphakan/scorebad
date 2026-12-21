@@ -5,8 +5,13 @@ import {
   signSessionToken,
   verifyCredentials,
 } from "@/lib/auth";
+import { checkRateLimit, verifySameOrigin } from "@/lib/security";
 
 export async function POST(req: Request) {
+  const csrf = verifySameOrigin(req);
+  if (csrf) return csrf;
+  const limited = checkRateLimit(req, "auth_login", 12, 5 * 60 * 1000);
+  if (limited) return limited;
   try {
     const body = (await req.json()) as {
       email?: string;

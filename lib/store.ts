@@ -4,9 +4,11 @@ import { dbGetJson, dbSetJson } from "./db";
 import type { OrgOverride } from "./orgs";
 import type {
   CheckinRecord,
+  CourtConfig,
   ImportPreviewJob,
   MatchResultOverlay,
   ScoreEventLog,
+  TournamentRecord,
 } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
@@ -118,4 +120,59 @@ export async function writeOrgOverride(
   const next = { ...current, [override.code]: override };
   await dbSetJson("org-overrides", next);
   return next;
+}
+
+const DEFAULT_COURTS: CourtConfig[] = [
+  { number: 1, name: "สนาม 1", active: true },
+  { number: 2, name: "สนาม 2", active: true },
+  { number: 3, name: "สนาม 3", active: true },
+  { number: 4, name: "สนาม 4", active: true },
+  { number: 5, name: "สนาม 5", active: true },
+  { number: 6, name: "สนาม 6", active: true },
+];
+
+export async function readCourts(): Promise<CourtConfig[]> {
+  const list = await dbGetJson<CourtConfig[]>("courts", []);
+  if (!Array.isArray(list) || list.length === 0) {
+    return DEFAULT_COURTS;
+  }
+  return [...list].sort((a, b) => a.number - b.number);
+}
+
+export async function saveCourts(courts: CourtConfig[]): Promise<CourtConfig[]> {
+  const sorted = [...courts].sort((a, b) => a.number - b.number);
+  await dbSetJson("courts", sorted);
+  return sorted;
+}
+
+export async function getActiveCourtNumbers(): Promise<number[]> {
+  const courts = await readCourts();
+  return courts.filter((c) => c.active).map((c) => c.number);
+}
+
+const DEFAULT_TOURNAMENTS: TournamentRecord[] = [
+  {
+    id: "cmu-badminton-2569",
+    name: "การแข่งขันกีฬาแบดมินตันบุคลากร มหาวิทยาลัยเชียงใหม่ ประจำปี 2569",
+    season: "2569",
+    status: "active",
+    teamDates: ["14/12/2569", "17/12/2569", "18/12/2569", "19/12/2569"],
+    pairDates: ["21/12/2569", "22/12/2569", "23/12/2569", "24/12/2569", "25/12/2569"],
+    createdAt: "2026-12-14T00:00:00.000Z",
+  },
+];
+
+export async function readTournaments(): Promise<TournamentRecord[]> {
+  const list = await dbGetJson<TournamentRecord[]>("tournaments", []);
+  if (!Array.isArray(list) || list.length === 0) {
+    return DEFAULT_TOURNAMENTS;
+  }
+  return list;
+}
+
+export async function saveTournaments(
+  tournaments: TournamentRecord[]
+): Promise<TournamentRecord[]> {
+  await dbSetJson("tournaments", tournaments);
+  return tournaments;
 }

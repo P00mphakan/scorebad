@@ -5,10 +5,12 @@ import Link from "next/link";
 import { ArrowLeft, Check, Clock3, Radio, Tv2, Wifi, WifiOff } from "lucide-react";
 import { OrgLogo, formatThaiDate } from "@/components/BracketTree";
 import { ORG_LOGOS } from "@/lib/logos";
-import { TOURNAMENT_COURTS, type HydratedMatch } from "@/lib/types";
+import type { CourtConfig, HydratedMatch } from "@/lib/types";
 
 type CourtLiveData = {
   court: number;
+  name: string;
+  active: boolean;
   live: HydratedMatch[];
   finished: HydratedMatch[];
   next: HydratedMatch[];
@@ -20,9 +22,31 @@ export default function DisplayScreen({
   courtFilter?: number | null;
 }) {
   const [courts, setCourts] = useState<CourtLiveData[]>([]);
+  const [availableCourts, setAvailableCourts] = useState<CourtConfig[]>([]);
   const [connected, setConnected] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<string>("");
   const [clock, setClock] = useState<string>("");
+
+  function applyInstantMatchPatch(updatedMatch?: HydratedMatch) {
+    if (!updatedMatch) return;
+    setCourts((prev) =>
+      prev.map((c) => {
+        const isThisCourt = updatedMatch.court === c.court;
+        const without = (arr: HydratedMatch[]) =>
+          arr.filter((m) => m.id !== updatedMatch.id);
+        let live = without(c.live);
+        let finished = without(c.finished);
+        let next = without(c.next);
+        if (isThisCourt) {
+          if (updatedMatch.status === "live") live = [updatedMatch, ...live];
+          else if (updatedMatch.status === "finished") finished = [updatedMatch, ...finished].slice(0, 5);
+          else if (updatedMatch.status === "pending") next = [updatedMatch, ...next].slice(0, 5);
+        }
+        return { ...c, live, finished, next };
+      })
+    );
+    setLastUpdated(new Date().toLocaleTimeString("th-TH"));
+  }
 
   async function fetchLive() {
     try {
@@ -31,9 +55,11 @@ export default function DisplayScreen({
       if (!res.ok) return;
       const data = (await res.json()) as {
         courts: CourtLiveData[];
+        availableCourts?: CourtConfig[];
         updatedAt: string;
       };
       setCourts(data.courts);
+      if (data.availableCourts) setAvailableCourts(data.availableCourts);
       setLastUpdated(new Date(data.updatedAt).toLocaleTimeString("th-TH"));
       setConnected(true);
     } catch {
@@ -49,11 +75,18 @@ export default function DisplayScreen({
     es.onerror = () => setConnected(false);
     es.onmessage = (e) => {
       try {
-        const msg = JSON.parse(e.data) as { type?: string };
+        const msg = JSON.parse(e.data) as {
+          type?: string;
+          payload?: { match?: HydratedMatch };
+        };
+        if (msg.payload?.match) {
+          applyInstantMatchPatch(msg.payload.match);
+        }
         if (
           msg.type === "match_updated" ||
           msg.type === "score_event" ||
-          msg.type === "match_finished"
+          msg.type === "match_finished" ||
+          msg.type === "courts_updated"
         ) {
           fetchLive();
         }
@@ -65,7 +98,10 @@ export default function DisplayScreen({
     try {
       bc = new BroadcastChannel("cmu-badminton-live");
       bc.onmessage = (ev) => {
-        const data = ev.data as { court?: number | null } | undefined;
+        const data = ev.data as { court?: number | null; match?: HydratedMatch } | undefined;
+        if (data?.match) {
+          applyInstantMatchPatch(data.match);
+        }
         if (!courtFilter || !data?.court || data.court === courtFilter) {
           fetchLive();
         }
@@ -76,9 +112,10 @@ export default function DisplayScreen({
     const timer = setInterval(() => {
       setClock(new Date().toLocaleTimeString("th-TH"));
     }, 1000);
+    // Ultra-fast 1s serverless backup poll so TV Display never lags on Vercel
     const poll = setInterval(() => {
       if (document.visibilityState === "visible") fetchLive();
-    }, 2000);
+    }, 1000);
     setClock(new Date().toLocaleTimeString("th-TH"));
     return () => {
       es.close();
@@ -90,6 +127,8 @@ export default function DisplayScreen({
   }, [courtFilter]);
 
   const singleMode = Boolean(courtFilter);
+  const currentCourtLabel =
+    courts[0]?.name ?? (courtFilter ? `สนาม ${courtFilter}` : "รวมทุกสนาม");
 
   return (
     <main className="min-h-screen bg-[#0f0b24] text-white">
@@ -107,7 +146,7 @@ export default function DisplayScreen({
             <div className="flex items-center gap-2">
               <Tv2 className="h-4 w-4 text-emerald-400" />
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                TV DISPLAY MODE {courtFilter ? `· สนาม ${courtFilter}` : "· รวมทุกสนาม"}
+                TV DISPLAY MODE · {currentCourtLabel}
               </span>
             </div>
             <h1 className="text-xl font-black md:text-2xl">CMU Badminton 2569</h1>
@@ -126,17 +165,17 @@ export default function DisplayScreen({
             >
               ทุกสนาม
             </Link>
-            {TOURNAMENT_COURTS.map((c) => (
+            {availableCourts.map((c) => (
               <Link
-                key={c}
-                href={`/display/${c}`}
+                key={c.number}
+                href={`/display/${c.number}`}
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                  courtFilter === c
+                  courtFilter === c.number
                     ? "bg-emerald-600 text-white"
                     : "bg-white/10 text-purple-100 hover:bg-white/20"
                 }`}
               >
-                สนาม {c}
+                {c.name}
               </Link>
             ))}
           </div>
@@ -179,7 +218,7 @@ export default function DisplayScreen({
                     {c.court}
                   </div>
                   <div>
-                    <h2 className="text-xl font-black">สนามแข่งขัน {c.court}</h2>
+                    <h2 className="text-xl font-black">{c.name}</h2>
                     <p className="text-xs text-purple-200">
                       URL แยก: /display/{c.court}
                     </p>
@@ -203,7 +242,7 @@ export default function DisplayScreen({
                 </p>
                 {c.live.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-white/15 bg-white/5 p-6 text-center text-sm text-purple-200/70">
-                    ยังไม่มีแมตช์ที่กำลังแข่งขันในสนาม {c.court}
+                    ยังไม่มีแมตช์ที่กำลังแข่งขันใน{c.name}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -269,10 +308,7 @@ export default function DisplayScreen({
                       </p>
                     ) : (
                       c.finished.map((m) => (
-                        <div
-                          key={m.id}
-                          className="rounded-xl bg-white/10 p-3 text-xs"
-                        >
+                        <div key={m.id} className="rounded-xl bg-white/10 p-3 text-xs">
                           <p className="text-[10px] text-purple-200">
                             {m.id} · {m.round}
                           </p>
@@ -301,12 +337,12 @@ export default function DisplayScreen({
                       </p>
                     ) : (
                       c.next.map((m) => (
-                        <div
-                          key={m.id}
-                          className="rounded-xl bg-white/10 p-3 text-xs"
-                        >
+                        <div key={m.id} className="rounded-xl bg-white/10 p-3 text-xs">
                           <p className="text-[10px] text-amber-200">
-                            {m.id} · {m.schedule ? `${formatThaiDate(m.schedule.date)} ${m.schedule.time}` : m.round}
+                            {m.id} ·{" "}
+                            {m.schedule
+                              ? `${formatThaiDate(m.schedule.date)} ${m.schedule.time}`
+                              : m.round}
                           </p>
                           <p className="mt-1 font-bold">
                             {m.teamA?.name ?? "รอผู้ชนะ"} vs {m.teamB?.name ?? "รอผู้ชนะ"}
@@ -322,7 +358,7 @@ export default function DisplayScreen({
         </div>
 
         <p className="mt-6 text-center text-[11px] text-purple-200/60">
-          อัปเดตล่าสุด: {lastUpdated || "-"} · ระบบ Real-time (SSE) รับข้อมูลอัตโนมัติโดยไม่ต้อง Refresh
+          อัปเดตล่าสุด: {lastUpdated || "-"} · ระบบ Real-time ความเร็วสูง (SSE + BroadcastChannel + 1s Sync)
         </p>
       </div>
     </main>

@@ -43,9 +43,9 @@ import {
   CATEGORIES,
   DEFAULT_RUBBERS,
   ORG_NAMES,
-  TOURNAMENT_COURTS,
   type BracketSlot,
   type CategoryId,
+  type CourtConfig,
   type HydratedMatch,
   type RubberScore,
   type SessionUser,
@@ -114,16 +114,22 @@ export default function BtmsDashboard({
   initialOrgNames,
   initialOrgLogos,
   initialOrgShorts,
+  initialCourts,
 }: {
   initialMatches: HydratedMatch[];
   initialUser: SessionUser | null;
   initialOrgNames?: Record<string, string>;
   initialOrgLogos?: Record<string, string>;
   initialOrgShorts?: Record<string, string>;
+  initialCourts?: CourtConfig[];
 }) {
   const router = useRouter();
   const [matches, setMatches] = useState<HydratedMatch[]>(initialMatches);
   const [user, setUser] = useState<SessionUser | null>(initialUser);
+  const [courts, setCourts] = useState<CourtConfig[]>(
+    initialCourts ?? [1, 2, 3, 4, 5, 6].map((n) => ({ number: n, name: `สนาม ${n}`, active: true }))
+  );
+  const activeCourts = useMemo(() => courts.filter((c) => c.active), [courts]);
   const [orgNames, setOrgNames] = useState<Record<string, string>>(initialOrgNames ?? ORG_NAMES);
   const [orgLogos, setOrgLogos] = useState<Record<string, string>>(initialOrgLogos ?? ORG_LOGOS);
   const [orgShorts, setOrgShorts] = useState<Record<string, string>>(initialOrgShorts ?? {});
@@ -162,10 +168,10 @@ export default function BtmsDashboard({
   const liveVersionRef = useRef<number>(0);
   const liveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  function notifyLiveScreens(court: number | null) {
+  function notifyLiveScreens(court: number | null, match?: HydratedMatch) {
     try {
       const bc = new BroadcastChannel("cmu-badminton-live");
-      bc.postMessage({ court, timestamp: Date.now() });
+      bc.postMessage({ court, match, timestamp: Date.now() });
       bc.close();
     } catch {
       // ignore if unsupported
@@ -242,6 +248,13 @@ export default function BtmsDashboard({
           msg.type === "match_finished"
         ) {
           refreshMatches();
+        }
+        if (msg.type === "courts_updated") {
+          const r = await fetch("/api/admin/courts", { cache: "no-store" });
+          if (r.ok) {
+            const d = (await r.json()) as { courts?: CourtConfig[] };
+            if (d.courts) setCourts(d.courts);
+          }
         }
         if (msg.type === "orgs_updated") {
           const r = await fetch("/api/admin/orgs", { cache: "no-store" });
@@ -529,6 +542,7 @@ export default function BtmsDashboard({
     scoreB?: number | null;
     rubbers?: RubberScore[];
     court?: number | null;
+    immediate?: boolean;
   }) {
     if (!selectedMatch || !user || user.role === "pending") return;
     const targetCourt = params.court !== undefined ? params.court : draftCourt;
@@ -537,7 +551,8 @@ export default function BtmsDashboard({
 
     if (liveDebounceRef.current) clearTimeout(liveDebounceRef.current);
     setLiveSyncState("syncing");
-    liveDebounceRef.current = setTimeout(async () => {
+
+    const exec = async () => {
       try {
         const res = await fetch(
           `/api/matches/${encodeURIComponent(selectedMatch.id)}/score`,
@@ -556,6 +571,7 @@ export default function BtmsDashboard({
         );
         const data = (await res.json()) as {
           version?: number;
+          updatedMatch?: HydratedMatch;
           matches?: HydratedMatch[];
           error?: string;
           conflict?: boolean;
@@ -577,11 +593,17 @@ export default function BtmsDashboard({
         }
         setLiveSyncState("synced");
         setLiveSyncTime(new Date().toLocaleTimeString("th-TH"));
-        notifyLiveScreens(targetCourt);
+        notifyLiveScreens(targetCourt, data.updatedMatch);
       } catch {
         setLiveSyncState("error");
       }
-    }, 150);
+    };
+
+    if (params.immediate) {
+      exec();
+    } else {
+      liveDebounceRef.current = setTimeout(exec, 100);
+    }
   }
 
   async function saveScore(payload: {
@@ -942,14 +964,14 @@ export default function BtmsDashboard({
                   <Tv2 className="h-4 w-4 shrink-0 text-emerald-300" />
                   TV Mode ทุกสนาม
                 </Link>
-                <div className="grid grid-cols-4 gap-1 px-2 pt-0.5">
-                  {TOURNAMENT_COURTS.map((c) => (
+                <div className="grid grid-cols-3 gap-1 px-2 pt-0.5">
+                  {activeCourts.map((c) => (
                     <Link
-                      key={c}
-                      href={`/display/${c}`}
+                      key={c.number}
+                      href={`/display/${c.number}`}
                       className="rounded-lg bg-white/10 py-1 text-center text-[10px] font-bold text-purple-100 hover:bg-emerald-600 hover:text-white"
                     >
-                      C{c}
+                      C{c.number}
                     </Link>
                   ))}
                 </div>
@@ -975,6 +997,13 @@ export default function BtmsDashboard({
                   >
                     <UserCheck className="h-4 w-4 shrink-0 text-amber-300" />
                     รายงานตัวนักกีฬา
+                  </Link>
+                  <Link
+                    href="/admin/manage"
+                    className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
+                  >
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-purple-300" />
+                    จัดการระบบ (Manage)
                   </Link>
                   <Link
                     href="/admin/users"
@@ -1832,30 +1861,31 @@ export default function BtmsDashboard({
                     >
                       ไม่ระบุ
                     </button>
-                        {TOURNAMENT_COURTS.map((c) => (
+                        {activeCourts.map((c) => (
                           <button
-                            key={c}
+                            key={c.number}
                             type="button"
                             disabled={!user}
                             onClick={() => {
-                              setDraftCourt(c);
+                              setDraftCourt(c.number);
                               if (selectedMatch.category === "TEAM") {
-                                pushLiveUpdate({ rubbers: draftRubbers, court: c });
+                                pushLiveUpdate({ rubbers: draftRubbers, court: c.number, immediate: true });
                               } else {
                                 pushLiveUpdate({
                                   scoreA: draftScoreA === "" ? 0 : Number(draftScoreA),
                                   scoreB: draftScoreB === "" ? 0 : Number(draftScoreB),
-                                  court: c,
+                                  court: c.number,
+                                  immediate: true,
                                 });
                               }
                             }}
                             className={`rounded-lg px-2.5 py-1 font-bold ${
-                              draftCourt === c
+                              draftCourt === c.number
                                 ? "bg-purple-700 text-white"
                                 : "bg-white text-slate-600 ring-1 ring-slate-200"
                             }`}
                           >
-                            สนาม {c}
+                            {c.name}
                           </button>
                         ))}
                       </div>
@@ -2164,6 +2194,7 @@ export default function BtmsDashboard({
                                     pushLiveUpdate({
                                       scoreA: side === "A" ? nextVal : draftScoreA === "" ? 0 : Number(draftScoreA),
                                       scoreB: side === "B" ? nextVal : draftScoreB === "" ? 0 : Number(draftScoreB),
+                                      immediate: true,
                                     });
                                   }}
                                   className="rounded-xl bg-slate-100 p-2.5"
@@ -2179,6 +2210,7 @@ export default function BtmsDashboard({
                                     pushLiveUpdate({
                                       scoreA: side === "A" ? nextVal : draftScoreA === "" ? 0 : Number(draftScoreA),
                                       scoreB: side === "B" ? nextVal : draftScoreB === "" ? 0 : Number(draftScoreB),
+                                      immediate: true,
                                     });
                                   }}
                                   className="rounded-xl bg-purple-700 p-2.5 text-white disabled:opacity-40"

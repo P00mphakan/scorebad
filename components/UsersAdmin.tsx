@@ -9,24 +9,29 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { TOURNAMENT_COURTS, type SessionUser } from "@/lib/types";
+import type { CourtConfig, SessionUser } from "@/lib/types";
 
 type PublicUser = SessionUser & { createdAt?: string; updatedAt?: string };
 
 export default function UsersAdmin({
   currentUser,
   initialUsers,
+  initialCourts,
 }: {
   currentUser: SessionUser;
   initialUsers: PublicUser[];
+  initialCourts?: CourtConfig[];
 }) {
+  const courtNums = (initialCourts ?? [1, 2, 3, 4, 5, 6].map((n) => ({ number: n, name: `สนาม ${n}`, active: true }))).map(
+    (c) => c.number
+  );
   const [users, setUsers] = useState<PublicUser[]>(initialUsers);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [organization, setOrganization] = useState("");
   const [role, setRole] = useState<"admin" | "referee">("referee");
-  const [courts, setCourts] = useState<number[]>([1, 3, 4, 6]);
+  const [courts, setCourts] = useState<number[]>(courtNums);
   const [msg, setMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -200,7 +205,7 @@ export default function UsersAdmin({
 
             <div className="flex flex-wrap items-center gap-2 md:col-span-2 lg:col-span-3">
               <span className="text-xs font-bold text-slate-600">สนามที่รับผิดชอบ:</span>
-              {TOURNAMENT_COURTS.map((c) => (
+              {courtNums.map((c) => (
                 <button
                   key={c}
                   type="button"
@@ -247,7 +252,7 @@ export default function UsersAdmin({
               </thead>
               <tbody>
                 {users.map((u) => {
-                  const userCourts = u.assignedCourts ?? [1, 3, 4, 6];
+                  const userCourts = u.assignedCourts ?? courtNums;
                   return (
                     <tr
                       key={u.username}
@@ -310,7 +315,7 @@ export default function UsersAdmin({
                       </td>
                       <td className="p-3">
                         <div className="flex flex-wrap gap-1">
-                          {TOURNAMENT_COURTS.map((c) => {
+                          {courtNums.map((c) => {
                             const active = userCourts.includes(c);
                             return (
                               <button

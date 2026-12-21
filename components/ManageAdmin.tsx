@@ -1,0 +1,720 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import {
+  Archive,
+  ArrowLeft,
+  CheckCircle2,
+  ExternalLink,
+  FileUp,
+  History,
+  LayoutGrid,
+  Plus,
+  Power,
+  ShieldCheck,
+  Trash2,
+  Trophy,
+  Users,
+} from "lucide-react";
+import type {
+  CourtConfig,
+  ImportPreviewJob,
+  ScoreEventLog,
+  SessionUser,
+  TournamentRecord,
+} from "@/lib/types";
+
+type ManageTab = "courts" | "tournaments" | "import" | "audit";
+
+export default function ManageAdmin({
+  user,
+  initialCourts,
+  initialTournaments,
+  initialEvents,
+  initialJobs,
+  backendLabel,
+}: {
+  user: SessionUser;
+  initialCourts: CourtConfig[];
+  initialTournaments: TournamentRecord[];
+  initialEvents: ScoreEventLog[];
+  initialJobs: ImportPreviewJob[];
+  backendLabel: "upstash" | "local";
+}) {
+  const [tab, setTab] = useState<ManageTab>("courts");
+  const [courts, setCourts] = useState<CourtConfig[]>(initialCourts);
+  const [tournaments, setTournaments] = useState<TournamentRecord[]>(initialTournaments);
+  const [events] = useState<ScoreEventLog[]>(initialEvents);
+  const [jobs, setJobs] = useState<ImportPreviewJob[]>(initialJobs);
+  const [msg, setMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+
+  // Add court form
+  const [newCourtNum, setNewCourtNum] = useState("");
+  const [newCourtName, setNewCourtName] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Add tournament form
+  const [tName, setTName] = useState("");
+  const [tSeason, setTSeason] = useState("");
+  const [tSetActive, setTSetActive] = useState(false);
+
+  // Import staging form
+  const [importText, setImportText] = useState("");
+
+  function broadcastCourts() {
+    try {
+      const bc = new BroadcastChannel("cmu-badminton-live");
+      bc.postMessage({ court: null, timestamp: Date.now() });
+      bc.close();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function addCourt(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/courts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          number: Number(newCourtNum),
+          name: newCourtName.trim() || `สนาม ${newCourtNum}`,
+        }),
+      });
+      const data = (await res.json()) as { courts?: CourtConfig[]; error?: string };
+      if (!res.ok) {
+        setMsg({ type: "error", text: data.error ?? "เพิ่มสนามไม่สำเร็จ" });
+        return;
+      }
+      if (data.courts) setCourts(data.courts);
+      setNewCourtNum("");
+      setNewCourtName("");
+      broadcastCourts();
+      setMsg({ type: "ok", text: "เพิ่มสนามและสร้าง URL Display อัตโนมัติแล้ว" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleCourt(c: CourtConfig) {
+    setMsg(null);
+    const res = await fetch("/api/admin/courts", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ number: c.number, active: !c.active }),
+    });
+    const data = (await res.json()) as { courts?: CourtConfig[]; error?: string };
+    if (!res.ok) {
+      setMsg({ type: "error", text: data.error ?? "เปลี่ยนสถานะสนามไม่สำเร็จ" });
+      return;
+    }
+    if (data.courts) setCourts(data.courts);
+    broadcastCourts();
+    setMsg({
+      type: "ok",
+      text: `${c.name}: ${!c.active ? "เปิดใช้งานแล้ว" : "ปิดใช้งานชั่วคราวแล้ว"}`,
+    });
+  }
+
+  async function renameCourt(num: number, name: string) {
+    if (!name.trim()) return;
+    const res = await fetch("/api/admin/courts", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ number: num, name: name.trim() }),
+    });
+    const data = (await res.json()) as { courts?: CourtConfig[]; error?: string };
+    if (res.ok && data.courts) {
+      setCourts(data.courts);
+      broadcastCourts();
+    }
+  }
+
+  async function deleteCourt(num: number) {
+    setMsg(null);
+    const res = await fetch(`/api/admin/courts?number=${num}`, { method: "DELETE" });
+    const data = (await res.json()) as { courts?: CourtConfig[]; error?: string };
+    if (!res.ok) {
+      setMsg({ type: "error", text: data.error ?? "ลบสนามไม่สำเร็จ" });
+      return;
+    }
+    if (data.courts) setCourts(data.courts);
+    broadcastCourts();
+    setMsg({ type: "ok", text: `ลบสนาม ${num} ออกจากระบบแล้ว` });
+  }
+
+  async function createTournament(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/tournaments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: tName,
+          season: tSeason,
+          setActive: tSetActive,
+        }),
+      });
+      const data = (await res.json()) as { tournaments?: TournamentRecord[]; error?: string };
+      if (!res.ok) {
+        setMsg({ type: "error", text: data.error ?? "สร้างรายการไม่สำเร็จ" });
+        return;
+      }
+      if (data.tournaments) setTournaments(data.tournaments);
+      setTName("");
+      setTSeason("");
+      setTSetActive(false);
+      setMsg({ type: "ok", text: "สร้างรายการแข่งขันใหม่เรียบร้อยแล้ว" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateTournament(id: string, action: "activate" | "archive") {
+    setMsg(null);
+    const res = await fetch("/api/tournaments", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, action }),
+    });
+    const data = (await res.json()) as { tournaments?: TournamentRecord[]; error?: string };
+    if (!res.ok) {
+      setMsg({ type: "error", text: data.error ?? "อัปเดตรายการไม่สำเร็จ" });
+      return;
+    }
+    if (data.tournaments) setTournaments(data.tournaments);
+    setMsg({
+      type: "ok",
+      text:
+        action === "archive"
+          ? "จัดเก็บรายการเข้าประวัติ (Archive) พร้อมบันทึกสรุปผลแล้ว"
+          : "เปลี่ยนเป็นรายการที่กำลังใช้งาน (Active) แล้ว",
+    });
+  }
+
+  async function previewImport(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    const lines = importText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const rows = lines.map((line) => {
+      const parts = line.split(/[,\t]+/).map((s) => s.trim());
+      return {
+        category: parts[0] ?? "",
+        teamA: parts[1] ?? "",
+        teamB: parts[2] ?? "",
+        date: parts[3],
+        time: parts[4],
+      };
+    });
+    const res = await fetch("/api/import/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileName: "manual-import.csv", fileType: "csv", rows }),
+    });
+    const data = (await res.json()) as { job?: ImportPreviewJob; error?: string };
+    if (!res.ok) {
+      setMsg({ type: "error", text: data.error ?? "วิเคราะห์ไฟล์ไม่สำเร็จ" });
+      return;
+    }
+    if (data.job) setJobs((old) => [data.job!, ...old]);
+    setImportText("");
+    setMsg({ type: "ok", text: "สร้าง Preview สำเร็จ (ยังไม่ทับข้อมูลจริงจนกว่าจะกดยืนยัน)" });
+  }
+
+  async function confirmImport(jobId: string, cancel = false) {
+    const res = await fetch("/api/import/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jobId, cancel }),
+    });
+    const data = (await res.json()) as { job?: ImportPreviewJob; error?: string };
+    if (!res.ok) {
+      setMsg({ type: "error", text: data.error ?? "ดำเนินการไม่สำเร็จ" });
+      return;
+    }
+    if (data.job) {
+      setJobs((old) => old.map((j) => (j.id === jobId ? data.job! : j)));
+    }
+    setMsg({
+      type: "ok",
+      text: cancel ? "ยกเลิกรายการ Preview แล้ว" : "ยืนยันการนำเข้าเรียบร้อยแล้ว",
+    });
+  }
+
+  return (
+    <main className="min-h-screen bg-[#f4f7fc] text-slate-900">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-8">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:bg-slate-100"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <div>
+              <p className="text-[11px] font-bold text-purple-700">
+                SYSTEM MANAGEMENT · {backendLabel === "upstash" ? "UPSTASH REDIS" : "LOCAL STORE"}
+              </p>
+              <h1 className="text-lg font-black">จัดการระบบ CMU Badminton</h1>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Link
+              href="/admin/dayplay"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 hover:bg-slate-50"
+            >
+              คิวแข่งประจำวัน
+            </Link>
+            <Link
+              href="/admin/checkin"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 hover:bg-slate-50"
+            >
+              รายงานตัวนักกีฬา
+            </Link>
+            <Link
+              href="/admin/users"
+              className="inline-flex items-center gap-1 rounded-xl bg-purple-700 px-3 py-2 font-bold text-white hover:bg-purple-800"
+            >
+              <Users className="h-3.5 w-3.5" />
+              ผู้ใช้ & สิทธิ์
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1400px] space-y-5 p-4 md:p-8">
+        {/* Sub-nav Tabs */}
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["courts", LayoutGrid, `สนามแข่งขัน (${courts.filter((c) => c.active).length}/${courts.length})`],
+              ["tournaments", Trophy, `รายการแข่งขัน & ประวัติ (${tournaments.length})`],
+              ["import", FileUp, "นำเข้าสายแข่ง (Preview → Confirm)"],
+              ["audit", History, `ประวัติคะแนน & ความปลอดภัย (${events.length})`],
+            ] as const
+          ).map(([id, Icon, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setTab(id);
+                setMsg(null);
+              }}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
+                tab === id
+                  ? "bg-purple-700 text-white shadow-md"
+                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {msg && (
+          <div
+            className={`rounded-2xl border px-4 py-3 text-xs font-bold ${
+              msg.type === "ok"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-700"
+            }`}
+          >
+            {msg.text}
+          </div>
+        )}
+
+        {/* TAB 1: DYNAMIC COURTS */}
+        {tab === "courts" && (
+          <div className="space-y-5">
+            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="mb-3 flex items-center gap-2 text-base font-black">
+                <Plus className="h-5 w-5 text-purple-700" />
+                เพิ่มสนามแข่งขันใหม่ (สร้าง URL /display/[เลขสนาม] อัตโนมัติ)
+              </h2>
+              <form onSubmit={addCourt} className="grid gap-3 sm:grid-cols-3">
+                <input
+                  required
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={newCourtNum}
+                  onChange={(e) => setNewCourtNum(e.target.value)}
+                  placeholder="เลขสนาม เช่น 7"
+                  className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-purple-600 focus:bg-white"
+                />
+                <input
+                  value={newCourtName}
+                  onChange={(e) => setNewCourtName(e.target.value)}
+                  placeholder="ชื่อสนาม (เช่น สนาม 7 · VIP)"
+                  className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-purple-600 focus:bg-white"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-10 rounded-xl bg-emerald-700 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  + เพิ่มสนาม
+                </button>
+              </form>
+            </section>
+
+            <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {courts.map((c) => (
+                <div
+                  key={c.number}
+                  className={`rounded-2xl border p-4 shadow-sm transition ${
+                    c.active
+                      ? "border-slate-200 bg-white"
+                      : "border-slate-200 bg-slate-100/80 opacity-75"
+                  }`}
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`grid h-10 w-10 place-items-center rounded-xl text-base font-black text-white ${
+                          c.active ? "bg-purple-700" : "bg-slate-400"
+                        }`}
+                      >
+                        {c.number}
+                      </span>
+                      <div>
+                        <input
+                          defaultValue={c.name}
+                          onBlur={(e) => {
+                            if (e.target.value.trim() && e.target.value !== c.name) {
+                              renameCourt(c.number, e.target.value);
+                            }
+                          }}
+                          className="w-36 rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-sm font-black text-slate-900 hover:border-slate-200 focus:border-purple-500 focus:bg-white focus:outline-none"
+                        />
+                        <p className="px-1 font-mono text-[10px] text-slate-500">
+                          /display/{c.number}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        c.active
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-slate-200 text-slate-600"
+                      }`}
+                    >
+                      {c.active ? "เปิดใช้งาน" : "ปิดใช้งาน"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                    <Link
+                      href={`/display/${c.number}`}
+                      target="_blank"
+                      className="inline-flex items-center gap-1 rounded-lg bg-purple-50 px-2.5 py-1.5 text-[11px] font-bold text-purple-800 hover:bg-purple-100"
+                    >
+                      เปิดจอ TV <ExternalLink className="h-3 w-3" />
+                    </Link>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleCourt(c)}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
+                          c.active
+                            ? "border border-amber-200 bg-amber-50 text-amber-800"
+                            : "bg-emerald-700 text-white"
+                        }`}
+                      >
+                        <Power className="h-3 w-3" />
+                        {c.active ? "ปิดสนาม" : "เปิดสนาม"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteCourt(c.number)}
+                        className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                        title={`ลบสนาม ${c.number}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 2: TOURNAMENTS & ARCHIVE */}
+        {tab === "tournaments" && (
+          <div className="space-y-5">
+            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="mb-3 flex items-center gap-2 text-base font-black">
+                <Trophy className="h-5 w-5 text-purple-700" />
+                สร้างรายการแข่งขัน (Tournament) ใหม่
+              </h2>
+              <form onSubmit={createTournament} className="grid gap-3 md:grid-cols-[2fr_1fr_auto]">
+                <input
+                  required
+                  value={tName}
+                  onChange={(e) => setTName(e.target.value)}
+                  placeholder="ชื่อรายการ เช่น การแข่งขันแบดมินตันบุคลากร มช. ประจำปี 2570"
+                  className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-purple-600 focus:bg-white"
+                />
+                <input
+                  required
+                  value={tSeason}
+                  onChange={(e) => setTSeason(e.target.value)}
+                  placeholder="ปี พ.ศ. (เช่น 2570)"
+                  className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-purple-600 focus:bg-white"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-10 rounded-xl bg-purple-700 px-5 text-sm font-bold text-white hover:bg-purple-800"
+                >
+                  + สร้างรายการ
+                </button>
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 md:col-span-3">
+                  <input
+                    type="checkbox"
+                    checked={tSetActive}
+                    onChange={(e) => setTSetActive(e.target.checked)}
+                  />
+                  เปิดใช้งานรายการนี้ทันที (และจัดเก็บรายการเดิมเป็นประวัติ Archive)
+                </label>
+              </form>
+            </section>
+
+            <section className="space-y-3">
+              {tournaments.map((t) => (
+                <div
+                  key={t.id}
+                  className={`rounded-2xl border p-5 shadow-sm ${
+                    t.status === "active"
+                      ? "border-emerald-300 bg-emerald-50/40"
+                      : "border-slate-200 bg-white"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                            t.status === "active"
+                              ? "bg-emerald-600 text-white"
+                              : t.status === "archived"
+                              ? "bg-slate-200 text-slate-700"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {t.status === "active"
+                            ? "กำลังใช้งาน (ACTIVE)"
+                            : t.status === "archived"
+                            ? "ประวัติย้อนหลัง (ARCHIVED)"
+                            : "ร่าง (DRAFT)"}
+                        </span>
+                        <span className="text-xs font-bold text-purple-700">
+                          ปี {t.season}
+                        </span>
+                      </div>
+                      <h3 className="mt-1 text-base font-black text-slate-900">{t.name}</h3>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        รหัสรายการ: {t.id}
+                        {t.archivedAt
+                          ? ` · จัดเก็บเมื่อ ${new Date(t.archivedAt).toLocaleString("th-TH")}`
+                          : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {t.status !== "active" && (
+                        <button
+                          type="button"
+                          onClick={() => updateTournament(t.id, "activate")}
+                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          ตั้งเป็นรายการหลัก
+                        </button>
+                      )}
+                      {t.status !== "archived" && (
+                        <button
+                          type="button"
+                          onClick={() => updateTournament(t.id, "archive")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
+                          ปิดและเก็บเข้าประวัติ (Archive)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {t.summary && (
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-white/90 p-3 text-xs">
+                      <p className="font-bold text-slate-700">
+                        สรุปประวัติ: แข่งจบ {t.summary.finishedMatches} / {t.summary.totalMatches} แมตช์
+                      </p>
+                      {t.summary.champions.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {t.summary.champions.map((ch) => (
+                            <span
+                              key={ch.category}
+                              className="rounded-lg bg-amber-50 px-2.5 py-1 font-bold text-amber-900 ring-1 ring-amber-200"
+                            >
+                              🏆 {ch.category}: {ch.winner} ({ch.org})
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 3: IMPORT STAGING */}
+        {tab === "import" && (
+          <div className="space-y-5">
+            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="mb-2 text-base font-black">
+                นำเข้าข้อมูลสายแข่งขันแบบ Staging (Preview → Confirm)
+              </h2>
+              <p className="mb-3 text-xs text-slate-500">
+                วางข้อมูลแถวละ 1 แมตช์ (รูปแบบ: <code>ประเภท, ทีมA, ทีมB, วันที่, เวลา</code>) ระบบจะตรวจสอบความถูกต้องก่อนและไม่ทับข้อมูลจริงจนกว่าจะกดยืนยัน
+              </p>
+              <form onSubmit={previewImport} className="space-y-3">
+                <textarea
+                  rows={4}
+                  value={importText}
+                  onChange={(e) => setImportText(e.target.value)}
+                  placeholder="TEAM, DENT_1, MED_1, 21/12/2569, 18.00น"
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs outline-none focus:border-purple-600 focus:bg-white"
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-purple-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-purple-800"
+                >
+                  วิเคราะห์ข้อมูล (สร้าง Preview)
+                </button>
+              </form>
+            </section>
+
+            {jobs.map((job) => (
+              <section
+                key={job.id}
+                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="font-black text-slate-900">{job.fileName}</span> ·{" "}
+                    <span className="text-slate-500">
+                      {job.rowCount} แถว · สถานะ: <strong>{job.status}</strong>
+                    </span>
+                  </div>
+                  {job.status === "preview" && (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => confirmImport(job.id, false)}
+                        className="rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white"
+                      >
+                        ยืนยันนำเข้า
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => confirmImport(job.id, true)}
+                        className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 font-bold text-rose-700"
+                      >
+                        ยกเลิก
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-1 text-xs">
+                  {job.rows.slice(0, 10).map((r, i) => (
+                    <div
+                      key={i}
+                      className={`rounded-lg px-3 py-1.5 ${
+                        r.valid ? "bg-emerald-50 text-emerald-900" : "bg-rose-50 text-rose-800"
+                      }`}
+                    >
+                      {r.category} | {r.teamA} vs {r.teamB} {r.warning ? `⚠️ ${r.warning}` : "✓"}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+
+        {/* TAB 4: AUDIT LOGS & SECURITY STATUS */}
+        {tab === "audit" && (
+          <div className="space-y-4">
+            <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-xs text-emerald-950">
+              <div className="mb-2 flex items-center gap-2 text-sm font-black">
+                <ShieldCheck className="h-5 w-5 text-emerald-700" />
+                สถานะระบบป้องกันความปลอดภัย (Active)
+              </div>
+              <ul className="grid gap-1.5 sm:grid-cols-2">
+                <li>✓ Security Headers (HSTS, X-Frame-Options: DENY, NoSniff, NoIndex API)</li>
+                <li>✓ Same-Origin CSRF Protection ทุก API เปลี่ยนแปลงข้อมูล</li>
+                <li>✓ Rate Limiting ป้องกัน Brute-Force และ Scraping รายชื่อนักกีฬา</li>
+                <li>✓ scrypt Password Hash + HMAC-SHA256 Signed HttpOnly Cookies</li>
+                <li>✓ Optimistic Locking (version check) ป้องกันกรรมการเขียนทับกัน</li>
+                <li>✓ จำกัดคะแนน 0–30 ฝั่งเซิร์ฟเวอร์ + บังคับสิทธิ์ Admin/Referee</li>
+              </ul>
+            </section>
+
+            <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 className="mb-3 text-base font-black">
+                ประวัติการบันทึก/แก้ไขคะแนนล่าสุด ({events.length})
+              </h2>
+              {events.length === 0 ? (
+                <p className="text-xs text-slate-500">ยังไม่มีประวัติการบันทึกคะแนน</p>
+              ) : (
+                <div className="max-h-[480px] space-y-2 overflow-y-auto">
+                  {events.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-black text-purple-800">{ev.matchId}</span>{" "}
+                        <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px]">
+                          {ev.action}
+                        </span>{" "}
+                        <span className="text-slate-700">
+                          ({ev.prevScoreA ?? "-"}-{ev.prevScoreB ?? "-"} →{" "}
+                          <strong>
+                            {ev.nextScoreA ?? "-"}-{ev.nextScoreB ?? "-"}
+                          </strong>
+                          )
+                        </span>
+                        {ev.note && <span className="ml-2 text-slate-500">{ev.note}</span>}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        โดย <strong>{ev.actor}</strong> ·{" "}
+                        {new Date(ev.timestamp).toLocaleString("th-TH")}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

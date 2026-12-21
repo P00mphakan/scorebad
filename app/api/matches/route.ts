@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
 import { BASE_MATCH_MAP, hydrateMatches } from "@/lib/data";
 import { publishRealtimeEvent } from "@/lib/realtime";
-import { readOverlaysAsync, writeOverlayAsync } from "@/lib/store";
-import { TOURNAMENT_COURTS, type CategoryId } from "@/lib/types";
+import { verifySameOrigin } from "@/lib/security";
+import { readCourts, readOverlaysAsync, writeOverlayAsync } from "@/lib/store";
+import type { CategoryId } from "@/lib/types";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -11,7 +12,10 @@ export async function GET(req: Request) {
   const courtParam = searchParams.get("court");
   const status = searchParams.get("status");
 
-  const overlays = await readOverlaysAsync();
+  const [overlays, session] = await Promise.all([
+    readOverlaysAsync(),
+    getServerSession(),
+  ]);
   let matches = hydrateMatches(overlays);
 
   if (category) matches = matches.filter((m) => m.category === category);
@@ -21,6 +25,11 @@ export async function GET(req: Request) {
   }
   if (status) matches = matches.filter((m) => m.status === status);
 
+  // Strip internal usernames from unauthenticated public responses
+  if (!session) {
+    matches = matches.map(({ updatedBy: _u, ...rest }) => rest);
+  }
+
   return NextResponse.json({ matches });
 }
 
@@ -29,6 +38,8 @@ export async function GET(req: Request) {
  * Supports both single assignment ({ matchId, court, status }) and bulk ({ assignments: [...] }).
  */
 export async function POST(req: Request) {
+  const csrf = verifySameOrigin(req);
+  if (csrf) return csrf;
   const user = await getServerSession();
   if (!user || user.role !== "admin") {
     return NextResponse.json(
@@ -36,6 +47,8 @@ export async function POST(req: Request) {
       { status: 403 }
     );
   }
+
+  const activeCourts = (await readCourts()).filter((c) => c.active).map((c) => c.number);
 
   const body = (await req.json()) as {
     matchId?: string;
@@ -52,10 +65,7 @@ export async function POST(req: Request) {
 
     for (const item of body.assignments) {
       if (!item.matchId || !BASE_MATCH_MAP.has(item.matchId)) continue;
-      if (
-        item.court !== null &&
-        !TOURNAMENT_COURTS.includes(item.court as (typeof TOURNAMENT_COURTS)[number])
-      ) {
+      if (item.court !== null && !activeCourts.includes(item.court)) {
         continue;
       }
       const prev = latestOverlays[item.matchId];
@@ -89,10 +99,10 @@ export async function POST(req: Request) {
   if (
     body.court !== undefined &&
     body.court !== null &&
-    !TOURNAMENT_COURTS.includes(body.court as (typeof TOURNAMENT_COURTS)[number])
+    !activeCourts.includes(body.court)
   ) {
     return NextResponse.json(
-      { error: `กรุณาเลือกสนามที่เปิดแข่งขันเท่านั้น (${TOURNAMENT_COURTS.join(", ")})` },
+      { error: `กรุณาเลือกสนามที่เปิดแข่งขันเท่านั้น (${activeCourts.join(", ")})` },
       { status: 400 }
     );
   }

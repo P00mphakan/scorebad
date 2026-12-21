@@ -1,24 +1,39 @@
 import { NextResponse } from "next/server";
 import { publishRealtimeEvent } from "@/lib/realtime";
+import { checkRateLimit, verifySameOrigin } from "@/lib/security";
 import { readCheckins, writeCheckin } from "@/lib/store";
 import type { CategoryId, CheckinRecord, RubberType } from "@/lib/types";
 
 /**
  * Public self-check-in endpoint for athletes & team members.
- * No login required; records server timestamp + reporter name and prevents duplicates.
+ * Anti-scraping: GET only returns sanitized status/timestamp without personal officer/reporter names.
  */
 export async function GET(req: Request) {
+  const limited = checkRateLimit(req, "public_checkin_get", 40, 60 * 1000);
+  if (limited) return limited;
   const { searchParams } = new URL(req.url);
   const key = searchParams.get("key");
   const checkins = await readCheckins();
   if (key) {
-    return NextResponse.json({ record: checkins[key] ?? null });
+    const rec = checkins[key];
+    return NextResponse.json({
+      record: rec
+        ? { key: rec.key, status: rec.status, checkedInAt: rec.checkedInAt }
+        : null,
+    });
   }
-  // Return status-only summary map (key -> status/timestamp/reporter)
-  return NextResponse.json({ checkins });
+  const sanitized: Record<string, { key: string; status: string; checkedInAt: string }> = {};
+  for (const [k, v] of Object.entries(checkins)) {
+    sanitized[k] = { key: v.key, status: v.status, checkedInAt: v.checkedInAt };
+  }
+  return NextResponse.json({ checkins: sanitized });
 }
 
 export async function POST(req: Request) {
+  const csrf = verifySameOrigin(req);
+  if (csrf) return csrf;
+  const limited = checkRateLimit(req, "public_checkin_post", 15, 60 * 1000);
+  if (limited) return limited;
   const body = (await req.json()) as {
     key?: string;
     category?: CategoryId;

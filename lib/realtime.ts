@@ -1,7 +1,15 @@
 import { EventEmitter } from "events";
 
 export type RealtimeEvent = {
-  type: "match_updated" | "score_event" | "match_finished" | "checkin_updated" | "users_updated" | "orgs_updated";
+  type:
+    | "match_updated"
+    | "score_event"
+    | "match_finished"
+    | "checkin_updated"
+    | "users_updated"
+    | "orgs_updated"
+    | "courts_updated"
+    | "tournaments_updated";
   tournamentId?: string;
   matchId?: string;
   court?: number | null;

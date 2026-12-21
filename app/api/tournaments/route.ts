@@ -1,27 +1,145 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
+import { getServerSession } from "@/lib/auth";
+import { hydrateMatches } from "@/lib/data";
 import { getDbBackendLabel } from "@/lib/db";
-import { CATEGORIES, TOURNAMENT_COURTS } from "@/lib/types";
+import { publishRealtimeEvent } from "@/lib/realtime";
+import { verifySameOrigin } from "@/lib/security";
+import {
+  readCourts,
+  readOverlaysAsync,
+  readTournaments,
+  saveTournaments,
+} from "@/lib/store";
+import { CATEGORIES, type TournamentRecord } from "@/lib/types";
 
 export async function GET() {
+  const [tournaments, courts] = await Promise.all([readTournaments(), readCourts()]);
   return NextResponse.json({
     backend: getDbBackendLabel(),
-    tournaments: [
-      {
-        id: "cmu-badminton-2569",
-        name: "การแข่งขันกีฬาแบดมินตันบุคลากร มหาวิทยาลัยเชียงใหม่ ประจำปี 2569",
-        shortName: "CMU Badminton 2569",
-        status: "published",
-        teamDates: ["14/12/2569", "17/12/2569", "18/12/2569", "19/12/2569"],
-        pairDates: ["21/12/2569", "22/12/2569", "23/12/2569", "24/12/2569", "25/12/2569"],
-        courts: [...TOURNAMENT_COURTS],
-        categories: CATEGORIES,
-        scoringRule: {
-          minScore: 0,
-          maxScore: 30,
-          teamBestOf: 3,
-          teamOrder: ["MD", "WD", "XD"],
-        },
-      },
-    ],
+    courts,
+    tournaments,
+    categories: CATEGORIES,
+    scoringRule: {
+      minScore: 0,
+      maxScore: 30,
+      teamBestOf: 3,
+      teamOrder: ["MD", "WD", "XD"],
+    },
   });
+}
+
+export async function POST(req: Request) {
+  const csrf = verifySameOrigin(req);
+  if (csrf) return csrf;
+  const user = await getServerSession();
+  if (!user || user.role !== "admin") {
+    return NextResponse.json({ error: "เฉพาะ Admin เท่านั้น" }, { status: 403 });
+  }
+
+  const body = (await req.json()) as {
+    name?: string;
+    season?: string;
+    teamDates?: string[];
+    pairDates?: string[];
+    setActive?: boolean;
+  };
+  if (!body.name?.trim() || !body.season?.trim()) {
+    return NextResponse.json({ error: "กรุณาระบุชื่อรายการและปี พ.ศ." }, { status: 400 });
+  }
+
+  const existing = await readTournaments();
+  const id = `cmu-${body.season.trim()}-${crypto.randomBytes(3).toString("hex")}`;
+  const created: TournamentRecord = {
+    id,
+    name: body.name.trim(),
+    season: body.season.trim(),
+    status: body.setActive ? "active" : "draft",
+    teamDates: body.teamDates ?? [],
+    pairDates: body.pairDates ?? [],
+    createdAt: new Date().toISOString(),
+  };
+
+  const next = body.setActive
+    ? [
+        created,
+        ...existing.map((t) =>
+          t.status === "active" ? { ...t, status: "archived" as const, archivedAt: new Date().toISOString() } : t
+        ),
+      ]
+    : [created, ...existing];
+
+  await saveTournaments(next);
+  publishRealtimeEvent({ type: "tournaments_updated", timestamp: new Date().toISOString() });
+  return NextResponse.json({ tournament: created, tournaments: next }, { status: 201 });
+}
+
+export async function PATCH(req: Request) {
+  const csrf = verifySameOrigin(req);
+  if (csrf) return csrf;
+  const user = await getServerSession();
+  if (!user || user.role !== "admin") {
+    return NextResponse.json({ error: "เฉพาะ Admin เท่านั้น" }, { status: 403 });
+  }
+
+  const body = (await req.json()) as {
+    id?: string;
+    action?: "activate" | "archive";
+  };
+  if (!body.id) {
+    return NextResponse.json({ error: "กรุณาระบุรหัสรายการ" }, { status: 400 });
+  }
+
+  const existing = await readTournaments();
+  const target = existing.find((t) => t.id === body.id);
+  if (!target) {
+    return NextResponse.json({ error: "ไม่พบรายการแข่งขัน" }, { status: 404 });
+  }
+
+  const now = new Date().toISOString();
+  let next: TournamentRecord[];
+
+  if (body.action === "archive") {
+    // Capture historical snapshot of finished matches & champions
+    const matches = hydrateMatches(await readOverlaysAsync()).filter((m) => m.status !== "bye");
+    const champions: { category: string; winner: string; org: string }[] = [];
+    for (const c of CATEGORIES) {
+      const catMatches = matches.filter((m) => m.category === c.id);
+      const maxRound = Math.max(...catMatches.map((m) => m.roundIndex), 0);
+      const finalMatch = catMatches.find((m) => m.roundIndex === maxRound);
+      if (finalMatch?.winnerSlot) {
+        champions.push({
+          category: c.shortName,
+          winner: finalMatch.winnerSlot.name,
+          org: finalMatch.winnerSlot.org,
+        });
+      }
+    }
+    next = existing.map((t) =>
+      t.id === body.id
+        ? {
+            ...t,
+            status: "archived" as const,
+            archivedAt: now,
+            summary: {
+              totalMatches: matches.length,
+              finishedMatches: matches.filter((m) => m.status === "finished").length,
+              champions,
+            },
+          }
+        : t
+    );
+  } else {
+    next = existing.map((t) =>
+      t.id === body.id
+        ? { ...t, status: "active" as const }
+        : t.status === "active"
+        ? { ...t, status: "archived" as const, archivedAt: t.archivedAt ?? now }
+        : t
+    );
+  }
+
+  await saveTournaments(next);
+  publishRealtimeEvent({ type: "tournaments_updated", timestamp: now });
+  return NextResponse.json({ tournaments: next });
 }

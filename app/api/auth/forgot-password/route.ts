@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { createPasswordResetToken } from "@/lib/auth";
+import { checkRateLimit, verifySameOrigin } from "@/lib/security";
 
 export async function POST(req: Request) {
+  const csrf = verifySameOrigin(req);
+  if (csrf) return csrf;
+  const limited = checkRateLimit(req, "auth_forgot", 5, 15 * 60 * 1000);
+  if (limited) return limited;
   try {
     const body = (await req.json()) as { email?: string };
     const email = (body.email ?? "").trim();
