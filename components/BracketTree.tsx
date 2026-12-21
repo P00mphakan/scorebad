@@ -90,11 +90,11 @@ function slotDisplayName(slot: BracketSlot | null): string {
   return slot.seed ? `${slot.name} (${slot.seed})` : slot.name;
 }
 
-const CARD_W = 248;
-const CONN_W = 36;
-const TEAM_CARD_H = 122;
-const PAIR_CARD_H = 92;
-const BASE_GAP = 14;
+const CARD_W = 240;
+const CONN_W = 32;
+const TEAM_CARD_H = 108;
+const PAIR_CARD_H = 82;
+const BASE_GAP = 8;
 
 export default function BracketTree({
   matches,
@@ -108,9 +108,19 @@ export default function BracketTree({
   onSelectMatch: (m: HydratedMatch) => void;
 }) {
   const [halfFilter, setHalfFilter] = useState<"ALL" | "TOP" | "BOTTOM">("ALL");
+  const [startRoundIdx, setStartRoundIdx] = useState<number>(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [activeRoundIdx, setActiveRoundIdx] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
+
+  // Reset round filter when switching category
+  const firstMatchId = matches[0]?.id ?? "";
+  useEffect(() => {
+    setStartRoundIdx(0);
+    setHalfFilter("ALL");
+    setActiveRoundIdx(0);
+    if (scrollRef.current) scrollRef.current.scrollTo({ left: 0 });
+  }, [firstMatchId]);
 
   useEffect(() => {
     const check = () => setIsMobile(window.innerWidth < 768);
@@ -151,12 +161,13 @@ export default function BracketTree({
   }, [matches]);
 
   const firstRoundCount = rounds[0]?.items.length ?? 0;
-  const supportsHalf = firstRoundCount >= 16;
+  const supportsHalf = firstRoundCount >= 16 && startRoundIdx === 0;
 
-  // Slice rounds if user picks TOP or BOTTOM half
+  // Slice rounds starting from startRoundIdx so later rounds auto-compact vertically to fit ONE screen!
   const visibleRounds = useMemo(() => {
-    if (!supportsHalf || halfFilter === "ALL") return rounds;
-    return rounds
+    const sliced = rounds.slice(Math.min(startRoundIdx, Math.max(0, rounds.length - 1)));
+    if (!supportsHalf || halfFilter === "ALL") return sliced;
+    return sliced
       .slice(0, -1) // exclude final single match when viewing one half
       .map((r) => {
         const halfLen = Math.ceil(r.items.length / 2);
@@ -165,7 +176,7 @@ export default function BracketTree({
           items: halfFilter === "TOP" ? r.items.slice(0, halfLen) : r.items.slice(halfLen),
         };
       });
-  }, [rounds, halfFilter, supportsHalf]);
+  }, [rounds, startRoundIdx, halfFilter, supportsHalf]);
 
   const cardH = isTeam ? TEAM_CARD_H : PAIR_CARD_H;
   const unitH = cardH + BASE_GAP;
@@ -198,31 +209,74 @@ export default function BracketTree({
 
   return (
     <div className="space-y-3">
-      {supportsHalf && (
+      {/* Round Zoom / Compact View Bar (shrinks vertical height cleanly to fit one screen!) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs font-bold text-slate-500">มุมมองสาย:</span>
-          {(
-            [
-              ["ALL", "ทั้งหมด"],
-              ["TOP", "ครึ่งบน"],
-              ["BOTTOM", "ครึ่งล่าง"],
-            ] as const
-          ).map(([val, label]) => (
+          <span className="px-1 text-xs font-bold text-slate-500">เริ่มจากรอบ:</span>
+          {rounds.slice(0, Math.max(1, rounds.length)).map((r, idx) => {
+            if (r.items.length === 1 && rounds.length > 2) return null;
+            const active = startRoundIdx === idx;
+            return (
+              <button
+                key={r.label}
+                type="button"
+                onClick={() => {
+                  setStartRoundIdx(idx);
+                  setHalfFilter("ALL");
+                  setActiveRoundIdx(0);
+                  if (scrollRef.current) scrollRef.current.scrollTo({ left: 0, behavior: "smooth" });
+                }}
+                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                  active
+                    ? "bg-purple-700 text-white shadow-sm"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-purple-50 hover:text-purple-800"
+                }`}
+              >
+                {r.label}
+              </button>
+            );
+          })}
+          {startRoundIdx > 0 && (
             <button
-              key={val}
               type="button"
-              onClick={() => setHalfFilter(val)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                halfFilter === val
-                  ? "bg-purple-700 text-white"
-                  : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-              }`}
+              onClick={() => {
+                setStartRoundIdx(0);
+                setActiveRoundIdx(0);
+                if (scrollRef.current) scrollRef.current.scrollTo({ left: 0, behavior: "smooth" });
+              }}
+              className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-800 hover:bg-purple-100"
             >
-              {label}
+              ดูสายเต็มตั้งแต่รอบแรก
             </button>
-          ))}
+          )}
         </div>
-      )}
+
+        {supportsHalf && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-bold text-slate-500">ส่วน:</span>
+            {(
+              [
+                ["ALL", "ทั้งหมด"],
+                ["TOP", "ครึ่งบน"],
+                ["BOTTOM", "ครึ่งล่าง"],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setHalfFilter(val)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                  halfFilter === val
+                    ? "bg-slate-800 text-white"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Mobile Round Jump Strip */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:hidden">
