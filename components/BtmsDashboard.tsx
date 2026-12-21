@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -154,6 +154,20 @@ export default function BtmsDashboard({
   const [impactPending, setImpactPending] = useState<Record<string, unknown> | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [pendingQueueCount, setPendingQueueCount] = useState(0);
+  const [liveSyncState, setLiveSyncState] = useState<"idle" | "syncing" | "synced" | "error">("idle");
+  const [liveSyncTime, setLiveSyncTime] = useState<string>("");
+  const liveVersionRef = useRef<number>(0);
+  const liveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function notifyLiveScreens(court: number | null) {
+    try {
+      const bc = new BroadcastChannel("cmu-badminton-live");
+      bc.postMessage({ court, timestamp: Date.now() });
+      bc.close();
+    } catch {
+      // ignore if unsupported
+    }
+  }
 
   // Realtime SSE subscription + Online/Offline detection + Offline queue flush
   useEffect(() => {
@@ -400,6 +414,9 @@ export default function BtmsDashboard({
     setSelectedMatchId(m.id);
     setModalError(null);
     setImpactPending(null);
+    setLiveSyncState("idle");
+    setLiveSyncTime("");
+    liveVersionRef.current = m.version;
     setDraftCourt(m.court ?? null);
     if (m.category === "TEAM") {
       const base =
@@ -414,8 +431,8 @@ export default function BtmsDashboard({
   }
 
   function updateDraftRubber(idx: number, patch: Partial<RubberScore>) {
-    setDraftRubbers((old) =>
-      old.map((r, i) => {
+    setDraftRubbers((old) => {
+      const nextArr = old.map((r, i) => {
         if (i !== idx) return r;
         const next = { ...r, ...patch };
         if (next.status === "finished" && next.scoreA !== null && next.scoreB !== null) {
@@ -425,8 +442,10 @@ export default function BtmsDashboard({
           next.winner = null;
         }
         return next;
-      })
-    );
+      });
+      pushLiveUpdate({ rubbers: nextArr });
+      return nextArr;
+    });
   }
 
   const draftTeamSummary = useMemo(() => {
@@ -472,6 +491,66 @@ export default function BtmsDashboard({
     };
   }, [draftRubbers, selectedMatch]);
 
+  function pushLiveUpdate(params: {
+    scoreA?: number | null;
+    scoreB?: number | null;
+    rubbers?: RubberScore[];
+    court?: number | null;
+  }) {
+    if (!selectedMatch || !user || user.role === "pending") return;
+    const targetCourt = params.court !== undefined ? params.court : draftCourt;
+    // Only auto-push when a court is assigned OR match is already live
+    if (targetCourt === null && selectedMatch.status !== "live") return;
+
+    if (liveDebounceRef.current) clearTimeout(liveDebounceRef.current);
+    setLiveSyncState("syncing");
+    liveDebounceRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/matches/${encodeURIComponent(selectedMatch.id)}/score`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              status: "live",
+              court: targetCourt,
+              expectedVersion: liveVersionRef.current,
+              ...(params.rubbers
+                ? { rubbers: params.rubbers }
+                : { scoreA: params.scoreA, scoreB: params.scoreB }),
+            }),
+          }
+        );
+        const data = (await res.json()) as {
+          version?: number;
+          matches?: HydratedMatch[];
+          error?: string;
+          conflict?: boolean;
+        };
+        if (!res.ok) {
+          if (data.conflict && data.matches) {
+            setMatches(data.matches);
+            const latest = data.matches.find((m) => m.id === selectedMatch.id);
+            if (latest) liveVersionRef.current = latest.version;
+          }
+          setLiveSyncState("error");
+          return;
+        }
+        if (typeof data.version === "number") {
+          liveVersionRef.current = data.version;
+        }
+        if (data.matches) {
+          setMatches(data.matches);
+        }
+        setLiveSyncState("synced");
+        setLiveSyncTime(new Date().toLocaleTimeString("th-TH"));
+        notifyLiveScreens(targetCourt);
+      } catch {
+        setLiveSyncState("error");
+      }
+    }, 150);
+  }
+
   async function saveScore(payload: {
     action?: "save" | "reset";
     status?: "pending" | "live" | "finished";
@@ -479,14 +558,16 @@ export default function BtmsDashboard({
     scoreB?: number | null;
     rubbers?: RubberScore[];
     force?: boolean;
+    keepOpen?: boolean;
   }) {
     if (!selectedMatch) return;
     setSaving(true);
     setModalError(null);
+    const { keepOpen, ...restPayload } = payload;
     const fullPayload = {
-      ...payload,
+      ...restPayload,
       court: draftCourt,
-      expectedVersion: selectedMatch.version,
+      expectedVersion: liveVersionRef.current || selectedMatch.version,
     };
     try {
       if (!navigator.onLine) {
@@ -501,6 +582,7 @@ export default function BtmsDashboard({
         }
       );
       const data = (await res.json()) as {
+        version?: number;
         matches?: HydratedMatch[];
         error?: string;
         conflict?: boolean;
@@ -509,6 +591,8 @@ export default function BtmsDashboard({
       if (!res.ok) {
         if (data.conflict && data.matches) {
           setMatches(data.matches);
+          const latest = data.matches.find((m) => m.id === selectedMatch.id);
+          if (latest) liveVersionRef.current = latest.version;
         }
         if (data.impactWarning) {
           setImpactPending(fullPayload);
@@ -517,12 +601,20 @@ export default function BtmsDashboard({
         setSaving(false);
         return;
       }
+      if (typeof data.version === "number") {
+        liveVersionRef.current = data.version;
+      }
       if (data.matches) {
         setMatches(data.matches);
       }
+      notifyLiveScreens(draftCourt);
+      setLiveSyncState("synced");
+      setLiveSyncTime(new Date().toLocaleTimeString("th-TH"));
       setImpactPending(null);
       setSaving(false);
-      setSelectedMatchId(null);
+      if (!keepOpen && payload.status !== "live") {
+        setSelectedMatchId(null);
+      }
     } catch {
       try {
         const raw = localStorage.getItem("cmu_badminton_offline_queue");
@@ -1651,23 +1743,54 @@ export default function BtmsDashboard({
                     >
                       ไม่ระบุ
                     </button>
-                    {TOURNAMENT_COURTS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        disabled={!user}
-                        onClick={() => setDraftCourt(c)}
-                        className={`rounded-lg px-2.5 py-1 font-bold ${
-                          draftCourt === c
-                            ? "bg-purple-700 text-white"
-                            : "bg-white text-slate-600 ring-1 ring-slate-200"
+                        {TOURNAMENT_COURTS.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            disabled={!user}
+                            onClick={() => {
+                              setDraftCourt(c);
+                              if (selectedMatch.category === "TEAM") {
+                                pushLiveUpdate({ rubbers: draftRubbers, court: c });
+                              } else {
+                                pushLiveUpdate({
+                                  scoreA: draftScoreA === "" ? 0 : Number(draftScoreA),
+                                  scoreB: draftScoreB === "" ? 0 : Number(draftScoreB),
+                                  court: c,
+                                });
+                              }
+                            }}
+                            className={`rounded-lg px-2.5 py-1 font-bold ${
+                              draftCourt === c
+                                ? "bg-purple-700 text-white"
+                                : "bg-white text-slate-600 ring-1 ring-slate-200"
+                            }`}
+                          >
+                            สนาม {c}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {user && liveSyncState !== "idle" && (
+                      <div
+                        className={`mb-3 flex items-center justify-between rounded-xl px-3 py-1.5 text-[11px] font-bold ${
+                          liveSyncState === "syncing"
+                            ? "bg-amber-50 text-amber-800"
+                            : liveSyncState === "synced"
+                            ? "bg-emerald-50 text-emerald-800"
+                            : "bg-rose-50 text-rose-700"
                         }`}
                       >
-                        สนาม {c}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                        <span>
+                          {liveSyncState === "syncing"
+                            ? "● กำลังส่งคะแนนขึ้นจอ TV แบบ Real-time..."
+                            : liveSyncState === "synced"
+                            ? `● ซิงก์คะแนนสดขึ้นจอ TV แล้ว (${liveSyncTime})`
+                            : "● ซิงก์ไม่สำเร็จ กรุณากดบันทึกอีกครั้ง"}
+                        </span>
+                      </div>
+                    )}
 
                 {selectedMatch.category === "TEAM" ? (
                   <div className="space-y-4">
@@ -1934,6 +2057,10 @@ export default function BtmsDashboard({
                                 }
                                 const clamped = Math.min(30, Math.max(0, Math.floor(Number(e.target.value))));
                                 setter(String(clamped));
+                                pushLiveUpdate({
+                                  scoreA: side === "A" ? clamped : draftScoreA === "" ? 0 : Number(draftScoreA),
+                                  scoreB: side === "B" ? clamped : draftScoreB === "" ? 0 : Number(draftScoreB),
+                                });
                               }}
                               placeholder="0"
                               className="my-3 w-full rounded-xl border border-slate-200 py-2 text-center text-3xl font-black tabular-nums disabled:bg-slate-50"
@@ -1942,9 +2069,14 @@ export default function BtmsDashboard({
                               <div className="flex justify-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setter(String(Math.max(0, Number(val || 0) - 1)))
-                                  }
+                                  onClick={() => {
+                                    const nextVal = Math.max(0, Number(val || 0) - 1);
+                                    setter(String(nextVal));
+                                    pushLiveUpdate({
+                                      scoreA: side === "A" ? nextVal : draftScoreA === "" ? 0 : Number(draftScoreA),
+                                      scoreB: side === "B" ? nextVal : draftScoreB === "" ? 0 : Number(draftScoreB),
+                                    });
+                                  }}
                                   className="rounded-xl bg-slate-100 p-2.5"
                                 >
                                   <Minus className="h-4 w-4" />
@@ -1952,9 +2084,14 @@ export default function BtmsDashboard({
                                 <button
                                   type="button"
                                   disabled={Number(val || 0) >= 30}
-                                  onClick={() =>
-                                    setter(String(Math.min(30, Number(val || 0) + 1)))
-                                  }
+                                  onClick={() => {
+                                    const nextVal = Math.min(30, Number(val || 0) + 1);
+                                    setter(String(nextVal));
+                                    pushLiveUpdate({
+                                      scoreA: side === "A" ? nextVal : draftScoreA === "" ? 0 : Number(draftScoreA),
+                                      scoreB: side === "B" ? nextVal : draftScoreB === "" ? 0 : Number(draftScoreB),
+                                    });
+                                  }}
                                   className="rounded-xl bg-purple-700 p-2.5 text-white disabled:opacity-40"
                                 >
                                   <Plus className="h-4 w-4" />

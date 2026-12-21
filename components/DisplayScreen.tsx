@@ -61,15 +61,28 @@ export default function DisplayScreen({
         // ignore ping parse issues
       }
     };
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel("cmu-badminton-live");
+      bc.onmessage = (ev) => {
+        const data = ev.data as { court?: number | null } | undefined;
+        if (!courtFilter || !data?.court || data.court === courtFilter) {
+          fetchLive();
+        }
+      };
+    } catch {
+      // ignore if unsupported
+    }
     const timer = setInterval(() => {
       setClock(new Date().toLocaleTimeString("th-TH"));
     }, 1000);
     const poll = setInterval(() => {
       if (document.visibilityState === "visible") fetchLive();
-    }, 5000);
+    }, 2000);
     setClock(new Date().toLocaleTimeString("th-TH"));
     return () => {
       es.close();
+      bc?.close();
       clearInterval(timer);
       clearInterval(poll);
     };
