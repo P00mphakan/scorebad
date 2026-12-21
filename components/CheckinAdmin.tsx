@@ -6,6 +6,7 @@ import QRCode from "qrcode";
 import {
   AlertTriangle,
   ArrowLeft,
+  CalendarDays,
   CheckCircle2,
   Clock3,
   Copy,
@@ -13,21 +14,36 @@ import {
   History,
   QrCode,
   Search,
+  Settings2,
   UserCheck,
   X,
   XCircle,
 } from "lucide-react";
-import { OrgLogo } from "@/components/BracketTree";
+import { OrgLogo, formatThaiDate } from "@/components/BracketTree";
 import { ORG_LOGOS } from "@/lib/logos";
 import {
   CATEGORIES,
   ORG_NAMES,
   type CategoryId,
+  type CheckinDisplayMode,
   type CheckinRecord,
   type HydratedMatch,
   type RubberType,
   type SessionUser,
 } from "@/lib/types";
+
+function parseDateNumeric(dateStr: string): number {
+  const [dd, mm, yyyy] = dateStr.split("/").map(Number);
+  return (yyyy || 9999) * 10000 + (mm || 0) * 100 + (dd || 0);
+}
+
+function getTodayThaiDateStr(): string {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const yyyy = String(now.getFullYear() + 543);
+  return `${dd}/${mm}/${yyyy}`;
+}
 
 type CheckinEntry = {
   key: string;
@@ -36,18 +52,23 @@ type CheckinEntry = {
   org: string;
   rubber?: RubberType;
   rubberLabel?: string;
+  firstTime?: string;
+  matchIds?: string[];
 };
 
 export default function CheckinAdmin({
   user,
   matches,
   initialCheckins,
+  initialDisplayMode = "day_play",
 }: {
   user: SessionUser;
   matches: HydratedMatch[];
   initialCheckins: Record<string, CheckinRecord>;
+  initialDisplayMode?: CheckinDisplayMode;
 }) {
   const [checkins, setCheckins] = useState<Record<string, CheckinRecord>>(initialCheckins);
+  const [displayMode, setDisplayMode] = useState<CheckinDisplayMode>(initialDisplayMode);
   const [catFilter, setCatFilter] = useState<CategoryId | "ALL">("ALL");
   const [orgFilter, setOrgFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "checked_in" | "pending">("ALL");
@@ -92,10 +113,98 @@ export default function CheckinAdmin({
     setTimeout(() => setCopiedLink(false), 2000);
   }
 
-  // Build real athlete/pair/team check-in list from first round of PDF data
+  const todayStr = useMemo(() => getTodayThaiDateStr(), []);
+  const todayNum = useMemo(() => parseDateNumeric(todayStr), [todayStr]);
+
+  // Extract sorted unique tournament dates (same logic as DayPlayAdmin)
+  const tournamentDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of matches) {
+      if (m.status !== "bye" && m.schedule?.date) set.add(m.schedule.date);
+    }
+    return [...set].sort((a, b) => parseDateNumeric(a) - parseDateNumeric(b));
+  }, [matches]);
+
+  const defaultDate = useMemo(() => {
+    if (tournamentDates.includes(todayStr)) return todayStr;
+    const nextUpcoming = tournamentDates.find((d) => parseDateNumeric(d) >= todayNum);
+    return nextUpcoming ?? tournamentDates[0] ?? "";
+  }, [tournamentDates, todayStr, todayNum]);
+
+  const [selectedDate, setSelectedDate] = useState<string>(defaultDate);
+
+  // Build athlete/pair/team check-in list: either follow Day Play date OR show all tournament entries
   const entries = useMemo<CheckinEntry[]>(() => {
-    const seen = new Set<string>();
+    const byKey = new Map<string, CheckinEntry>();
     const list: CheckinEntry[] = [];
+
+    const addEntry = (entry: CheckinEntry, matchId?: string, time?: string) => {
+      const existing = byKey.get(entry.key);
+      if (existing) {
+        if (matchId && existing.matchIds && !existing.matchIds.includes(matchId)) {
+          existing.matchIds.push(matchId);
+        }
+        return;
+      }
+      const next: CheckinEntry = {
+        ...entry,
+        ...(time ? { firstTime: time } : {}),
+        ...(matchId ? { matchIds: [matchId] } : {}),
+      };
+      byKey.set(entry.key, next);
+      list.push(next);
+    };
+
+    if (displayMode === "day_play" && selectedDate) {
+      const dayMatches = matches
+        .filter((m) => m.status !== "bye" && m.schedule?.date === selectedDate)
+        .sort((a, b) => {
+          const ta = (a.schedule?.time ?? "").replace(/[^\d.]/g, "");
+          const tb = (b.schedule?.time ?? "").replace(/[^\d.]/g, "");
+          if (ta !== tb) return ta.localeCompare(tb);
+          return (a.schedule?.orderPlay ?? 999) - (b.schedule?.orderPlay ?? 999);
+        });
+
+      for (const m of dayMatches) {
+        for (const s of [m.teamA, m.teamB]) {
+          if (!s || s.isBye) continue;
+          if (m.category === "TEAM") {
+            const rubbers: [RubberType, string][] = [
+              ["MD", "ชายคู่"],
+              ["WD", "หญิงคู่"],
+              ["XD", "คู่ผสม"],
+            ];
+            for (const [rb, label] of rubbers) {
+              addEntry(
+                {
+                  key: `TEAM:${s.name}:${rb}`,
+                  category: "TEAM",
+                  entryName: `${s.name} — ${label}`,
+                  org: s.org,
+                  rubber: rb,
+                  rubberLabel: label,
+                },
+                m.id,
+                m.schedule?.time
+              );
+            }
+          } else {
+            addEntry(
+              {
+                key: `${m.category}:${s.name}`,
+                category: m.category,
+                entryName: s.name,
+                org: s.org,
+              },
+              m.id,
+              m.schedule?.time
+            );
+          }
+        }
+      }
+      return list;
+    }
+
     for (const m of matches) {
       if (m.roundIndex !== 0) continue;
       for (const s of [m.slotA, m.slotB]) {
@@ -107,11 +216,8 @@ export default function CheckinAdmin({
             ["XD", "คู่ผสม"],
           ];
           for (const [rb, label] of rubbers) {
-            const key = `TEAM:${s.name}:${rb}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            list.push({
-              key,
+            addEntry({
+              key: `TEAM:${s.name}:${rb}`,
               category: "TEAM",
               entryName: `${s.name} — ${label}`,
               org: s.org,
@@ -120,11 +226,8 @@ export default function CheckinAdmin({
             });
           }
         } else {
-          const key = `${m.category}:${s.name}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          list.push({
-            key,
+          addEntry({
+            key: `${m.category}:${s.name}`,
             category: m.category,
             entryName: s.name,
             org: s.org,
@@ -133,7 +236,7 @@ export default function CheckinAdmin({
       }
     }
     return list;
-  }, [matches]);
+  }, [matches, displayMode, selectedDate]);
 
   const orgs = useMemo(
     () => [...new Set(entries.map((e) => e.org))].filter(Boolean).sort(),
@@ -145,8 +248,12 @@ export default function CheckinAdmin({
       try {
         const res = await fetch("/api/checkin", { cache: "no-store" });
         if (res.ok) {
-          const data = (await res.json()) as { checkins: Record<string, CheckinRecord> };
+          const data = (await res.json()) as {
+            checkins: Record<string, CheckinRecord>;
+            checkinDisplayMode?: CheckinDisplayMode;
+          };
           setCheckins(data.checkins);
+          if (data.checkinDisplayMode) setDisplayMode(data.checkinDisplayMode);
         }
       } catch {
         // ignore transient error
@@ -156,7 +263,7 @@ export default function CheckinAdmin({
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data) as { type?: string };
-        if (msg.type === "checkin_updated") refresh();
+        if (msg.type === "checkin_updated" || msg.type === "tournaments_updated") refresh();
       } catch {
         // ignore
       }
@@ -291,10 +398,66 @@ export default function CheckinAdmin({
       </header>
 
       <div className="mx-auto max-w-[1500px] space-y-5 p-4 md:p-8">
+        {/* Display Mode & Day Play Date Bar */}
+        <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-50 px-3 py-1 text-xs font-bold text-purple-800 ring-1 ring-purple-200">
+                <CalendarDays className="h-3.5 w-3.5" />
+                {displayMode === "day_play"
+                  ? "โหมดแสดงผล: เฉพาะวันที่แข่ง (Follow Day Play)"
+                  : "โหมดแสดงผล: แสดงทั้งหมด (All)"}
+              </span>
+              {displayMode === "day_play" && selectedDate && (
+                <span className="text-xs font-bold text-slate-600">
+                  วันที่เลือก: {formatThaiDate(selectedDate)}
+                  {selectedDate === todayStr ? " (วันนี้)" : ""}
+                </span>
+              )}
+            </div>
+            <Link
+              href="/admin/manage"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              เปลี่ยนโหมดที่ Manage Tournament
+            </Link>
+          </div>
+
+          {displayMode === "day_play" && tournamentDates.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
+              <span className="mr-1 text-xs font-bold text-slate-500">เลือกวันแข่ง:</span>
+              {tournamentDates.map((d) => {
+                const isToday = d === todayStr;
+                const active = d === selectedDate;
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setSelectedDate(d)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      active
+                        ? "bg-purple-700 text-white shadow-sm"
+                        : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-purple-50 hover:text-purple-800"
+                    }`}
+                  >
+                    {formatThaiDate(d)}
+                    {isToday ? " · วันนี้" : ""}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         {/* Metrics */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold text-slate-500">รายการทั้งหมด (รวมทีม 3 คู่)</p>
+            <p className="text-xs font-semibold text-slate-500">
+              {displayMode === "day_play" && selectedDate
+                ? `รายการแข่งวันที่ ${formatThaiDate(selectedDate)}`
+                : "รายการทั้งหมด (รวมทีม 3 คู่)"}
+            </p>
             <p className="mt-1 text-3xl font-black tabular-nums text-slate-900">
               {summary.total}
             </p>
@@ -333,7 +496,7 @@ export default function CheckinAdmin({
               <select
                 value={catFilter}
                 onChange={(e) => setCatFilter(e.target.value as CategoryId | "ALL")}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               >
                 <option value="ALL">ทุกประเภท</option>
                 {CATEGORIES.map((c) => (
@@ -349,7 +512,7 @@ export default function CheckinAdmin({
               <select
                 value={orgFilter}
                 onChange={(e) => setOrgFilter(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+                className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               >
                 <option value="ALL">ทุกหน่วยงาน</option>
                 {orgs.map((o) => (
@@ -447,6 +610,13 @@ export default function CheckinAdmin({
                       <p className="mt-0.5 truncate text-xs font-semibold text-purple-700">
                         {entry.org} · {ORG_NAMES[entry.org] ?? entry.org}
                       </p>
+                      {(entry.firstTime || entry.matchIds?.length) && (
+                        <p className="mt-1 text-[11px] font-bold text-slate-500">
+                          {entry.firstTime ? `เวลา ${entry.firstTime}` : ""}
+                          {entry.firstTime && entry.matchIds?.length ? " · " : ""}
+                          {entry.matchIds?.length ? entry.matchIds.join(", ") : ""}
+                        </p>
+                      )}
                     </div>
                   </div>
 

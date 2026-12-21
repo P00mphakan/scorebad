@@ -148,9 +148,11 @@ export default function BtmsDashboard({
   const [resultsCatFilter, setResultsCatFilter] = useState<CategoryId | "ALL">("ALL");
   const [resultsDateFilter, setResultsDateFilter] = useState<string>("ALL");
   const [resultsQuery, setResultsQuery] = useState<string>("");
-  const [hidePastMatches, setHidePastMatches] = useState<boolean>(false);
+  const [hidePastMatches, setHidePastMatches] = useState<boolean>(true);
   const [query, setQuery] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [isCategorySticky, setIsCategorySticky] = useState(false);
+  const categorySentinelRef = useRef<HTMLDivElement | null>(null);
 
   // Scorer modal state
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
@@ -285,6 +287,24 @@ export default function BtmsDashboard({
       window.removeEventListener("offline", onOffline);
     };
   }, []);
+
+  // Track when the category selector bar sticks below the top header (h-16 = 64px)
+  useEffect(() => {
+    if (activeTab !== "สายการแข่งขัน") {
+      setIsCategorySticky(false);
+      return;
+    }
+    const sentinel = categorySentinelRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsCategorySticky(!entry.isIntersecting);
+      },
+      { rootMargin: "-65px 0px 0px 0px", threshold: 0 }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [activeTab]);
 
   const nowBeKey = useMemo(() => getNowBeKey(), []);
 
@@ -1025,7 +1045,7 @@ export default function BtmsDashboard({
                   className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
                 >
                   <Tv2 className="h-4 w-4 shrink-0 text-emerald-300" />
-                  TV Mode ทุกสนาม
+                  Live Score (คะแนนสด)
                 </Link>
                 <div className="grid grid-cols-3 gap-1 px-2 pt-0.5">
                   {activeCourts.map((c) => (
@@ -1279,34 +1299,67 @@ export default function BtmsDashboard({
             {/* TAB 1: BRACKET WITH SVG CONNECTORS */}
             {activeTab === "สายการแข่งขัน" && (
               <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-6">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="flex items-center gap-2 text-lg font-black">
-                      <GitBranch className="h-5 w-5 text-purple-700" />
-                      สายการแข่งขัน {currentCatMeta.name} ({currentCatMeta.shortName})
-                    </h2>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {currentCatMeta.description} · เส้นสีเขียว = ผ่านเข้ารอบแล้ว
-                      {canScore
-                        ? " · คลิกที่แมตช์เพื่อดูรายละเอียดหรือบันทึกผล"
-                        : " · คลิกที่แมตช์เพื่อดูรายละเอียด"}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {CATEGORIES.map((c) => (
-                      <button
-                        key={c.id}
-                        onClick={() => setCategory(c.id)}
-                        className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                          category === c.id
-                            ? "bg-purple-700 text-white"
-                            : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                <div ref={categorySentinelRef} className="h-px w-full" aria-hidden="true" />
+                <div
+                  className={`sticky top-16 z-20 -mx-4 mb-4 px-4 transition-all duration-200 md:-mx-6 md:px-6 ${
+                    isCategorySticky
+                      ? "border-b border-slate-200/90 bg-white/95 py-2 shadow-sm backdrop-blur"
+                      : "py-0"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <h2
+                        className={`flex items-center gap-2 font-black transition-all ${
+                          isCategorySticky ? "text-sm" : "text-lg"
                         }`}
                       >
-                        {c.shortName}
-                      </button>
-                    ))}
+                        <GitBranch
+                          className={`shrink-0 text-purple-700 ${
+                            isCategorySticky ? "h-4 w-4" : "h-5 w-5"
+                          }`}
+                        />
+                        <span className="truncate">
+                          {isCategorySticky
+                            ? `${currentCatMeta.shortName} · ${currentCatMeta.name}`
+                            : `สายการแข่งขัน ${currentCatMeta.name} (${currentCatMeta.shortName})`}
+                        </span>
+                      </h2>
+                      {!isCategorySticky && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          {currentCatMeta.description} · เส้นสีเขียว = ผ่านเข้ารอบแล้ว
+                          {canScore
+                            ? " · คลิกที่แมตช์เพื่อดูรายละเอียดหรือบันทึกผล"
+                            : " · คลิกที่แมตช์เพื่อดูรายละเอียด"}
+                        </p>
+                      )}
+                    </div>
+
+                    <div
+                      className={`flex gap-1.5 ${
+                        isCategorySticky
+                          ? "max-w-full flex-nowrap overflow-x-auto pb-0.5"
+                          : "flex-wrap"
+                      }`}
+                    >
+                      {CATEGORIES.map((c) => (
+                        <button
+                          key={c.id}
+                          onClick={() => setCategory(c.id)}
+                          className={`shrink-0 font-bold transition ${
+                            isCategorySticky
+                              ? "rounded-lg px-2.5 py-1 text-[11px]"
+                              : "rounded-xl px-3 py-1.5 text-xs"
+                          } ${
+                            category === c.id
+                              ? "bg-purple-700 text-white shadow-sm"
+                              : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                          }`}
+                        >
+                          {c.shortName}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1979,24 +2032,34 @@ export default function BtmsDashboard({
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-3 text-center">
                       <div>
-                        <div className="mx-auto mb-1 flex justify-center">
+                        <div className="mx-auto mb-1.5 flex items-center justify-center gap-2">
                           <OrgLogo
                             org={selectedMatch.teamA?.org ?? "-"}
                             logos={orgLogos}
                             size="md"
                           />
+                          {selectedMatch.teamA?.org && selectedMatch.teamA.org !== "-" && (
+                            <span className="rounded-lg bg-purple-50 px-2 py-0.5 text-xs font-black tracking-wide text-purple-800 ring-1 ring-purple-200">
+                              {orgShorts[selectedMatch.teamA.org] || selectedMatch.teamA.org}
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs font-black">
                           {slotDisplayName(selectedMatch.teamA)}
                         </p>
                       </div>
                       <div>
-                        <div className="mx-auto mb-1 flex justify-center">
+                        <div className="mx-auto mb-1.5 flex items-center justify-center gap-2">
                           <OrgLogo
                             org={selectedMatch.teamB?.org ?? "-"}
                             logos={orgLogos}
                             size="md"
                           />
+                          {selectedMatch.teamB?.org && selectedMatch.teamB.org !== "-" && (
+                            <span className="rounded-lg bg-purple-50 px-2 py-0.5 text-xs font-black tracking-wide text-purple-800 ring-1 ring-purple-200">
+                              {orgShorts[selectedMatch.teamB.org] || selectedMatch.teamB.org}
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs font-black">
                           {slotDisplayName(selectedMatch.teamB)}
@@ -2221,12 +2284,17 @@ export default function BtmsDashboard({
                             key={side}
                             className="rounded-2xl border border-slate-200 p-4 text-center"
                           >
-                            <div className="mb-2 flex justify-center">
+                            <div className="mb-2 flex items-center justify-center gap-2">
                               <OrgLogo
                                 org={slot?.org ?? "-"}
                                 logos={orgLogos}
                                 size="md"
                               />
+                              {slot?.org && slot.org !== "-" && (
+                                <span className="rounded-lg bg-purple-50 px-2.5 py-1 text-xs font-black tracking-wide text-purple-800 ring-1 ring-purple-200">
+                                  {orgShorts[slot.org] || slot.org}
+                                </span>
+                              )}
                             </div>
                             <p className="min-h-[2.5rem] text-xs font-bold text-slate-800">
                               {slotDisplayName(slot)}

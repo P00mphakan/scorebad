@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
 import { publishRealtimeEvent } from "@/lib/realtime";
-import { readCheckins, writeCheckin } from "@/lib/store";
+import { getActiveCheckinDisplayMode, readCheckins, writeCheckin } from "@/lib/store";
 import type { CategoryId, CheckinRecord, RubberType } from "@/lib/types";
 
 async function requireAdmin() {
@@ -21,7 +21,11 @@ async function requireAdmin() {
 export async function GET() {
   const auth = await requireAdmin();
   if ("error" in auth) return auth.error;
-  return NextResponse.json({ checkins: await readCheckins() });
+  const [checkins, checkinDisplayMode] = await Promise.all([
+    readCheckins(),
+    getActiveCheckinDisplayMode(),
+  ]);
+  return NextResponse.json({ checkins, checkinDisplayMode });
 }
 
 export async function POST(req: Request) {

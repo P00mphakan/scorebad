@@ -5,19 +5,34 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  CalendarDays,
   CheckCircle2,
   Clock3,
   Search,
   UserCheck,
 } from "lucide-react";
-import { OrgLogo } from "@/components/BracketTree";
+import { OrgLogo, formatThaiDate } from "@/components/BracketTree";
 import {
   CATEGORIES,
   type CategoryId,
+  type CheckinDisplayMode,
   type CheckinRecord,
   type HydratedMatch,
   type RubberType,
 } from "@/lib/types";
+
+function parseDateNumeric(dateStr: string): number {
+  const [dd, mm, yyyy] = dateStr.split("/").map(Number);
+  return (yyyy || 9999) * 10000 + (mm || 0) * 100 + (dd || 0);
+}
+
+function getTodayThaiDateStr(): string {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const yyyy = String(now.getFullYear() + 543);
+  return `${dd}/${mm}/${yyyy}`;
+}
 
 type CheckinEntry = {
   key: string;
@@ -25,22 +40,27 @@ type CheckinEntry = {
   entryName: string;
   org: string;
   rubber?: RubberType;
+  firstTime?: string;
+  matchIds?: string[];
 };
 
 export default function PublicCheckin({
   matches,
   initialCheckins,
   initialKey,
+  initialDisplayMode = "day_play",
   orgNames,
   orgLogos,
 }: {
   matches: HydratedMatch[];
   initialCheckins: Record<string, CheckinRecord>;
   initialKey?: string;
+  initialDisplayMode?: CheckinDisplayMode;
   orgNames: Record<string, string>;
   orgLogos: Record<string, string>;
 }) {
   const [checkins, setCheckins] = useState<Record<string, CheckinRecord>>(initialCheckins);
+  const [displayMode, setDisplayMode] = useState<CheckinDisplayMode>(initialDisplayMode);
   const [catFilter, setCatFilter] = useState<CategoryId | "ALL">("ALL");
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string>(initialKey ?? "");
@@ -55,7 +75,24 @@ export default function PublicCheckin({
     time: string;
   } | null>(null);
 
-  const entries = useMemo<CheckinEntry[]>(() => {
+  const todayStr = useMemo(() => getTodayThaiDateStr(), []);
+  const todayNum = useMemo(() => parseDateNumeric(todayStr), [todayStr]);
+
+  const tournamentDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of matches) {
+      if (m.status !== "bye" && m.schedule?.date) set.add(m.schedule.date);
+    }
+    return [...set].sort((a, b) => parseDateNumeric(a) - parseDateNumeric(b));
+  }, [matches]);
+
+  const activeDayPlayDate = useMemo(() => {
+    if (tournamentDates.includes(todayStr)) return todayStr;
+    const nextUpcoming = tournamentDates.find((d) => parseDateNumeric(d) >= todayNum);
+    return nextUpcoming ?? tournamentDates[0] ?? "";
+  }, [tournamentDates, todayStr, todayNum]);
+
+  const allEntries = useMemo<CheckinEntry[]>(() => {
     const seen = new Set<string>();
     const list: CheckinEntry[] = [];
     for (const m of matches) {
@@ -96,22 +133,100 @@ export default function PublicCheckin({
     return list;
   }, [matches]);
 
+  const entries = useMemo<CheckinEntry[]>(() => {
+    if (displayMode !== "day_play" || !activeDayPlayDate) {
+      return allEntries;
+    }
+    const byKey = new Map<string, CheckinEntry>();
+    const list: CheckinEntry[] = [];
+    const addEntry = (entry: CheckinEntry, matchId?: string, time?: string) => {
+      const existing = byKey.get(entry.key);
+      if (existing) {
+        if (matchId && existing.matchIds && !existing.matchIds.includes(matchId)) {
+          existing.matchIds.push(matchId);
+        }
+        return;
+      }
+      const next: CheckinEntry = {
+        ...entry,
+        ...(time ? { firstTime: time } : {}),
+        ...(matchId ? { matchIds: [matchId] } : {}),
+      };
+      byKey.set(entry.key, next);
+      list.push(next);
+    };
+
+    const dayMatches = matches
+      .filter((m) => m.status !== "bye" && m.schedule?.date === activeDayPlayDate)
+      .sort((a, b) => {
+        const ta = (a.schedule?.time ?? "").replace(/[^\d.]/g, "");
+        const tb = (b.schedule?.time ?? "").replace(/[^\d.]/g, "");
+        if (ta !== tb) return ta.localeCompare(tb);
+        return (a.schedule?.orderPlay ?? 999) - (b.schedule?.orderPlay ?? 999);
+      });
+
+    for (const m of dayMatches) {
+      for (const s of [m.teamA, m.teamB]) {
+        if (!s || s.isBye) continue;
+        if (m.category === "TEAM") {
+          const rubbers: [RubberType, string][] = [
+            ["MD", "ชายคู่"],
+            ["WD", "หญิงคู่"],
+            ["XD", "คู่ผสม"],
+          ];
+          for (const [rb, label] of rubbers) {
+            addEntry(
+              {
+                key: `TEAM:${s.name}:${rb}`,
+                category: "TEAM",
+                entryName: `${s.name} — ${label}`,
+                org: s.org,
+                rubber: rb,
+              },
+              m.id,
+              m.schedule?.time
+            );
+          }
+        } else {
+          addEntry(
+            {
+              key: `${m.category}:${s.name}`,
+              category: m.category,
+              entryName: s.name,
+              org: s.org,
+            },
+            m.id,
+            m.schedule?.time
+          );
+        }
+      }
+    }
+    return list;
+  }, [matches, displayMode, activeDayPlayDate, allEntries]);
+
   const selectedEntry = useMemo(
-    () => entries.find((e) => e.key === selectedKey) ?? null,
-    [entries, selectedKey]
+    () =>
+      entries.find((e) => e.key === selectedKey) ??
+      allEntries.find((e) => e.key === selectedKey) ??
+      null,
+    [entries, allEntries, selectedKey]
   );
 
-  // Realtime sync so if someone else checks in, status updates live
+  // Realtime sync so if someone else checks in or admin changes display mode, status updates live
   useEffect(() => {
     const es = new EventSource("/api/realtime");
     es.onmessage = async (ev) => {
       try {
         const msg = JSON.parse(ev.data) as { type?: string };
-        if (msg.type === "checkin_updated") {
+        if (msg.type === "checkin_updated" || msg.type === "tournaments_updated") {
           const res = await fetch("/api/checkin/public", { cache: "no-store" });
           if (res.ok) {
-            const data = (await res.json()) as { checkins: Record<string, CheckinRecord> };
+            const data = (await res.json()) as {
+              checkins: Record<string, CheckinRecord>;
+              checkinDisplayMode?: CheckinDisplayMode;
+            };
             setCheckins(data.checkins);
+            if (data.checkinDisplayMode) setDisplayMode(data.checkinDisplayMode);
           }
         }
       } catch {
@@ -290,9 +405,18 @@ export default function PublicCheckin({
 
         {/* Search & Pick List */}
         <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-md space-y-3">
-          <h2 className="text-sm font-black text-slate-800">
-            เลือกทีม / คู่แข่งขันของคุณเพื่อลงชื่อรายงานตัว
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-black text-slate-800">
+              เลือกทีม / คู่แข่งขันของคุณเพื่อลงชื่อรายงานตัว
+            </h2>
+            {displayMode === "day_play" && activeDayPlayDate && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-purple-50 px-2.5 py-1 text-[11px] font-bold text-purple-800 ring-1 ring-purple-200">
+                <CalendarDays className="h-3.5 w-3.5" />
+                รอบวันที่ {formatThaiDate(activeDayPlayDate)}
+                {activeDayPlayDate === todayStr ? " (วันนี้)" : ""}
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -306,7 +430,7 @@ export default function PublicCheckin({
             <select
               value={catFilter}
               onChange={(e) => setCatFilter(e.target.value as CategoryId | "ALL")}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+              className="appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
             >
               <option value="ALL">ทุกประเภท</option>
               {CATEGORIES.map((c) => (
@@ -343,6 +467,8 @@ export default function PublicCheckin({
                     </p>
                     <p className="text-[10px] font-semibold text-slate-500">
                       {entry.category} · {orgNames[entry.org] ?? entry.org}
+                      {entry.firstTime ? ` · เวลา ${entry.firstTime}` : ""}
+                      {entry.matchIds?.length ? ` (${entry.matchIds.join(", ")})` : ""}
                     </p>
                   </div>
                   {done ? (

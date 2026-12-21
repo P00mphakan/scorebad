@@ -70,6 +70,8 @@ export type CourtConfig = {
   active: boolean;
 };
 
+export type CheckinDisplayMode = "day_play" | "all";
+
 export type TournamentRecord = {
   id: string;
   name: string;
@@ -77,6 +79,7 @@ export type TournamentRecord = {
   status: "active" | "archived" | "draft";
   teamDates: string[];
   pairDates: string[];
+  checkinDisplayMode?: CheckinDisplayMode; // default "day_play"
   createdAt: string;
   archivedAt?: string;
   summary?: {

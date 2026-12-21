@@ -3,6 +3,7 @@ import path from "path";
 import { dbGetJson, dbSetJson } from "./db";
 import type { OrgOverride } from "./orgs";
 import type {
+  CheckinDisplayMode,
   CheckinRecord,
   CourtConfig,
   ImportPreviewJob,
@@ -158,6 +159,7 @@ const DEFAULT_TOURNAMENTS: TournamentRecord[] = [
     status: "active",
     teamDates: ["14/12/2569", "17/12/2569", "18/12/2569", "19/12/2569"],
     pairDates: ["21/12/2569", "22/12/2569", "23/12/2569", "24/12/2569", "25/12/2569"],
+    checkinDisplayMode: "day_play",
     createdAt: "2026-12-14T00:00:00.000Z",
   },
 ];
@@ -175,4 +177,10 @@ export async function saveTournaments(
 ): Promise<TournamentRecord[]> {
   await dbSetJson("tournaments", tournaments);
   return tournaments;
+}
+
+export async function getActiveCheckinDisplayMode(): Promise<CheckinDisplayMode> {
+  const tournaments = await readTournaments();
+  const active = tournaments.find((t) => t.status === "active") ?? tournaments[0];
+  return active?.checkinDisplayMode ?? "day_play";
 }

@@ -1,7 +1,12 @@
 import PublicCheckin from "@/components/PublicCheckin";
 import { hydrateMatches } from "@/lib/data";
 import { mergeOrgMaps } from "@/lib/orgs";
-import { readCheckins, readOrgOverrides, readOverlaysAsync } from "@/lib/store";
+import {
+  getActiveCheckinDisplayMode,
+  readCheckins,
+  readOrgOverrides,
+  readOverlaysAsync,
+} from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -10,11 +15,12 @@ export default async function PublicCheckinPage({
 }: {
   searchParams: Promise<{ key?: string }>;
 }) {
-  const [{ key }, overlays, checkins, orgOverrides] = await Promise.all([
+  const [{ key }, overlays, checkins, orgOverrides, checkinDisplayMode] = await Promise.all([
     searchParams,
     readOverlaysAsync(),
     readCheckins(),
     readOrgOverrides(),
+    getActiveCheckinDisplayMode(),
   ]);
   const matches = hydrateMatches(overlays);
   const { names, logos } = mergeOrgMaps(orgOverrides);
@@ -24,6 +30,7 @@ export default async function PublicCheckinPage({
       matches={matches}
       initialCheckins={checkins}
       initialKey={key}
+      initialDisplayMode={checkinDisplayMode}
       orgNames={names}
       orgLogos={logos}
     />

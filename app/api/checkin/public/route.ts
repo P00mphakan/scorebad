@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { checkRateLimit, verifySameOrigin } from "@/lib/security";
-import { readCheckins, writeCheckin } from "@/lib/store";
+import { getActiveCheckinDisplayMode, readCheckins, writeCheckin } from "@/lib/store";
 import type { CategoryId, CheckinRecord, RubberType } from "@/lib/types";
 
 /**
@@ -13,20 +13,24 @@ export async function GET(req: Request) {
   if (limited) return limited;
   const { searchParams } = new URL(req.url);
   const key = searchParams.get("key");
-  const checkins = await readCheckins();
+  const [checkins, checkinDisplayMode] = await Promise.all([
+    readCheckins(),
+    getActiveCheckinDisplayMode(),
+  ]);
   if (key) {
     const rec = checkins[key];
     return NextResponse.json({
       record: rec
         ? { key: rec.key, status: rec.status, checkedInAt: rec.checkedInAt }
         : null,
+      checkinDisplayMode,
     });
   }
   const sanitized: Record<string, { key: string; status: string; checkedInAt: string }> = {};
   for (const [k, v] of Object.entries(checkins)) {
     sanitized[k] = { key: v.key, status: v.status, checkedInAt: v.checkedInAt };
   }
-  return NextResponse.json({ checkins: sanitized });
+  return NextResponse.json({ checkins: sanitized, checkinDisplayMode });
 }
 
 export async function POST(req: Request) {

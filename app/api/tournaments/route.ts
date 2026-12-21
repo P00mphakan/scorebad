@@ -11,7 +11,7 @@ import {
   readTournaments,
   saveTournaments,
 } from "@/lib/store";
-import { CATEGORIES, type TournamentRecord } from "@/lib/types";
+import { CATEGORIES, type CheckinDisplayMode, type TournamentRecord } from "@/lib/types";
 
 export async function GET() {
   const [tournaments, courts] = await Promise.all([readTournaments(), readCourts()]);
@@ -57,6 +57,7 @@ export async function POST(req: Request) {
     status: body.setActive ? "active" : "draft",
     teamDates: body.teamDates ?? [],
     pairDates: body.pairDates ?? [],
+    checkinDisplayMode: "day_play",
     createdAt: new Date().toISOString(),
   };
 
@@ -84,7 +85,8 @@ export async function PATCH(req: Request) {
 
   const body = (await req.json()) as {
     id?: string;
-    action?: "activate" | "archive";
+    action?: "activate" | "archive" | "set_checkin_mode";
+    checkinDisplayMode?: CheckinDisplayMode;
   };
   if (!body.id) {
     return NextResponse.json({ error: "กรุณาระบุรหัสรายการ" }, { status: 400 });
@@ -99,7 +101,18 @@ export async function PATCH(req: Request) {
   const now = new Date().toISOString();
   let next: TournamentRecord[];
 
-  if (body.action === "archive") {
+  if (body.action === "set_checkin_mode") {
+    const mode = body.checkinDisplayMode;
+    if (mode !== "day_play" && mode !== "all") {
+      return NextResponse.json(
+        { error: "รูปแบบการแสดงผล Check-in ไม่ถูกต้อง" },
+        { status: 400 }
+      );
+    }
+    next = existing.map((t) =>
+      t.id === body.id ? { ...t, checkinDisplayMode: mode } : t
+    );
+  } else if (body.action === "archive") {
     // Capture historical snapshot of finished matches & champions
     const matches = hydrateMatches(await readOverlaysAsync()).filter((m) => m.status !== "bye");
     const champions: { category: string; winner: string; org: string }[] = [];

@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Archive,
   ArrowLeft,
+  CalendarDays,
   CheckCircle2,
   ExternalLink,
   FileUp,
@@ -15,9 +16,11 @@ import {
   ShieldCheck,
   Trash2,
   Trophy,
+  UserCheck,
   Users,
 } from "lucide-react";
 import type {
+  CheckinDisplayMode,
   CourtConfig,
   ImportPreviewJob,
   ScoreEventLog,
@@ -196,6 +199,33 @@ export default function ManageAdmin({
           ? "จัดเก็บรายการเข้าประวัติ (Archive) พร้อมบันทึกสรุปผลแล้ว"
           : "เปลี่ยนเป็นรายการที่กำลังใช้งาน (Active) แล้ว",
     });
+  }
+
+  async function updateCheckinMode(id: string, checkinDisplayMode: CheckinDisplayMode) {
+    setMsg(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/tournaments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action: "set_checkin_mode", checkinDisplayMode }),
+      });
+      const data = (await res.json()) as { tournaments?: TournamentRecord[]; error?: string };
+      if (!res.ok) {
+        setMsg({ type: "error", text: data.error ?? "บันทึกการตั้งค่า Check-in ไม่สำเร็จ" });
+        return;
+      }
+      if (data.tournaments) setTournaments(data.tournaments);
+      setMsg({
+        type: "ok",
+        text:
+          checkinDisplayMode === "day_play"
+            ? "ตั้งค่า Check-in เป็น 'แสดงเฉพาะวันที่แข่ง (Follow Day Play)' เรียบร้อยแล้ว"
+            : "ตั้งค่า Check-in เป็น 'แสดงทั้งหมด (All)' เรียบร้อยแล้ว",
+      });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function previewImport(e: FormEvent) {
@@ -455,6 +485,104 @@ export default function ManageAdmin({
         {/* TAB 2: TOURNAMENTS & ARCHIVE */}
         {tab === "tournaments" && (
           <div className="space-y-5">
+            {/* Check-in Display Mode Setting for Active Tournament */}
+            {(() => {
+              const activeT = tournaments.find((t) => t.status === "active") ?? tournaments[0];
+              if (!activeT) return null;
+              const currentMode: CheckinDisplayMode = activeT.checkinDisplayMode ?? "day_play";
+              return (
+                <section className="rounded-3xl border border-purple-200 bg-white p-6 shadow-sm">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="flex items-center gap-2 text-base font-black text-slate-900">
+                        <UserCheck className="h-5 w-5 text-purple-700" />
+                        ตั้งค่าการแสดงผลระบบรายงานตัวนักกีฬา (Check-in)
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        กำหนดรายชื่อที่จะแสดงในหน้า Check-in ทั้งฝั่ง Admin (/admin/checkin) และหน้านักกีฬา (/checkin) สำหรับรายการ <strong>{activeT.name}</strong>
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-purple-50 px-3 py-1 text-[11px] font-bold text-purple-800 ring-1 ring-purple-200">
+                      {currentMode === "day_play" ? "โหมดปัจจุบัน: เฉพาะวันที่แข่ง (Day Play)" : "โหมดปัจจุบัน: แสดงทั้งหมด"}
+                    </span>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => updateCheckinMode(activeT.id, "day_play")}
+                      className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition disabled:opacity-60 ${
+                        currentMode === "day_play"
+                          ? "border-purple-600 bg-purple-50/70 ring-2 ring-purple-200"
+                          : "border-slate-200 bg-slate-50/60 hover:border-purple-300 hover:bg-white"
+                      }`}
+                    >
+                      <div
+                        className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+                          currentMode === "day_play"
+                            ? "bg-purple-700 text-white"
+                            : "bg-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <CalendarDays className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-black text-slate-900">
+                            แสดงเฉพาะวันที่แข่ง (Follow Day Play)
+                          </span>
+                          {currentMode === "day_play" && (
+                            <span className="rounded-full bg-purple-700 px-2 py-0.5 text-[10px] font-bold text-white">
+                              ใช้งานอยู่
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600">
+                          แสดงเฉพาะนักกีฬา/ทีมที่มีคิวแข่งขันตามตาราง Day Play ของวันนั้น (ค่าเริ่มต้น)
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => updateCheckinMode(activeT.id, "all")}
+                      className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition disabled:opacity-60 ${
+                        currentMode === "all"
+                          ? "border-purple-600 bg-purple-50/70 ring-2 ring-purple-200"
+                          : "border-slate-200 bg-slate-50/60 hover:border-purple-300 hover:bg-white"
+                      }`}
+                    >
+                      <div
+                        className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+                          currentMode === "all"
+                            ? "bg-purple-700 text-white"
+                            : "bg-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <Users className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-black text-slate-900">
+                            แสดงทั้งหมด (All)
+                          </span>
+                          {currentMode === "all" && (
+                            <span className="rounded-full bg-purple-700 px-2 py-0.5 text-[10px] font-bold text-white">
+                              ใช้งานอยู่
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600">
+                          แสดงรายชื่อนักกีฬาและทีมทั้งหมดทุกรายการในทัวร์นาเมนต์โดยไม่กรองตามวัน
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                </section>
+              );
+            })()}
+
             <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
               <h2 className="mb-3 flex items-center gap-2 text-base font-black">
                 <Trophy className="h-5 w-5 text-purple-700" />

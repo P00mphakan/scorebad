@@ -1,7 +1,7 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Medal, X } from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronUp, Medal, Search, X } from "lucide-react";
 import type { BracketSlot, HydratedMatch } from "@/lib/types";
 
 export function OrgLogo({
@@ -117,15 +117,22 @@ function BracketTree({
   const [startRoundIdx, setStartRoundIdx] = useState<number>(0);
   const [compactStack, setCompactStack] = useState<boolean>(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const matchCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [activeRoundIdx, setActiveRoundIdx] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchCursor, setSearchCursor] = useState(0);
+  const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
 
-  // Reset round filter when switching category
+  // Reset round filter & search when switching category
   const firstMatchId = matches[0]?.id ?? "";
   useEffect(() => {
     setStartRoundIdx(0);
     setHalfFilter("ALL");
     setActiveRoundIdx(0);
+    setSearchQuery("");
+    setSearchCursor(0);
+    setPendingScrollId(null);
     if (scrollRef.current) scrollRef.current.scrollTo({ left: 0 });
   }, [firstMatchId]);
 
@@ -229,6 +236,111 @@ function BracketTree({
 
   const showChampion = halfFilter === "ALL" || !supportsHalf;
 
+  // Search matches by #Match No, Match ID, player name, or org code
+  const matchedMatches = useMemo(() => {
+    const raw = searchQuery.trim().toLowerCase();
+    if (!raw) return [];
+    const exactNumMatch = raw.match(/^#?(\d+)$/);
+    const exactNum = exactNumMatch ? Number(exactNumMatch[1]) : null;
+    const isHashExact = raw.startsWith("#") && exactNum !== null;
+
+    const exact: HydratedMatch[] = [];
+    const partial: HydratedMatch[] = [];
+
+    for (const m of matches) {
+      if (exactNum !== null && m.matchNumber === exactNum) {
+        exact.push(m);
+        continue;
+      }
+      if (isHashExact) continue;
+      const hay = [
+        m.id,
+        `#${m.matchNumber}`,
+        m.teamA?.name ?? "",
+        m.teamA?.org ?? "",
+        m.teamB?.name ?? "",
+        m.teamB?.org ?? "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (hay.includes(raw)) {
+        partial.push(m);
+      }
+    }
+
+    exact.sort((a, b) => a.matchNumber - b.matchNumber);
+    partial.sort((a, b) => a.matchNumber - b.matchNumber);
+    return [...exact, ...partial];
+  }, [matches, searchQuery]);
+
+  const matchedIdSet = useMemo(
+    () => new Set(matchedMatches.map((m) => m.id)),
+    [matchedMatches]
+  );
+
+  const activeSearchMatch =
+    matchedMatches.length > 0
+      ? matchedMatches[searchCursor % matchedMatches.length]
+      : null;
+
+  const focusMatchCard = useCallback(
+    (target: HydratedMatch) => {
+      const targetRoundPos = rounds.findIndex((r) =>
+        r.items.some((item) => item.id === target.id)
+      );
+      let needsLayoutReset = false;
+      if (targetRoundPos >= 0 && startRoundIdx > targetRoundPos) {
+        setStartRoundIdx(targetRoundPos);
+        needsLayoutReset = true;
+      }
+      if (halfFilter !== "ALL") {
+        setHalfFilter("ALL");
+        needsLayoutReset = true;
+      }
+      if (needsLayoutReset) {
+        setPendingScrollId(target.id);
+        return;
+      }
+      const el = matchCardRefs.current[target.id];
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+      } else {
+        setPendingScrollId(target.id);
+      }
+    },
+    [rounds, startRoundIdx, halfFilter]
+  );
+
+  // Auto-jump to first match when search query changes
+  useEffect(() => {
+    setSearchCursor(0);
+    if (matchedMatches.length > 0) {
+      focusMatchCard(matchedMatches[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
+
+  // Complete pending scroll after filters reset and card renders
+  useEffect(() => {
+    if (!pendingScrollId) return;
+    const raf = requestAnimationFrame(() => {
+      const el = matchCardRefs.current[pendingScrollId];
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+      }
+      setPendingScrollId(null);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [pendingScrollId, visibleRounds]);
+
+  function stepSearchResult(delta: number) {
+    if (matchedMatches.length === 0) return;
+    const nextIdx =
+      (searchCursor + delta + matchedMatches.length) % matchedMatches.length;
+    setSearchCursor(nextIdx);
+    focusMatchCard(matchedMatches[nextIdx]);
+  }
+
   return (
     <div className="space-y-3">
       {/* Round Zoom / Compact View Bar (shrinks vertical height cleanly to fit one screen!) */}
@@ -274,6 +386,67 @@ function BracketTree({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* Quick Search #Match No or Player Name */}
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (e.shiftKey) stepSearchResult(-1);
+                  else stepSearchResult(1);
+                } else if (e.key === "Escape") {
+                  setSearchQuery("");
+                }
+              }}
+              placeholder="ค้นหา #Match No หรือชื่อนักกีฬา..."
+              aria-label="ค้นหา #Match No หรือชื่อนักกีฬา"
+              className="h-7 w-52 rounded-lg border border-slate-200 bg-white pl-8 pr-7 text-xs font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:w-64 focus:border-purple-500 focus:ring-2 focus:ring-purple-100 sm:w-56"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="ล้างคำค้นหา"
+                className="absolute right-1.5 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {searchQuery.trim() && (
+            <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold">
+              {matchedMatches.length > 0 ? (
+                <>
+                  <span className="px-1 text-purple-700 tabular-nums">
+                    {(searchCursor % matchedMatches.length) + 1}/{matchedMatches.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => stepSearchResult(-1)}
+                    aria-label="แมตช์ก่อนหน้า"
+                    className="rounded p-0.5 text-slate-600 hover:bg-slate-100"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepSearchResult(1)}
+                    aria-label="แมตช์ถัดไป"
+                    className="rounded p-0.5 text-slate-600 hover:bg-slate-100"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              ) : (
+                <span className="px-1 text-rose-600">ไม่พบ</span>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => setCompactStack((v) => !v)}
@@ -427,9 +600,15 @@ function BracketTree({
                         return "bg-white text-slate-800";
                       };
 
+                      const isActiveHit = activeSearchMatch?.id === m.id;
+                      const isSearchHit = matchedIdSet.has(m.id);
+
                       return (
                         <button
                           key={m.id}
+                          ref={(el) => {
+                            matchCardRefs.current[m.id] = el;
+                          }}
                           type="button"
                           onClick={() => onSelectMatch(m)}
                           style={{
@@ -438,7 +617,11 @@ function BracketTree({
                             width: CARD_W,
                           }}
                           className={`group absolute left-0 flex flex-col justify-between overflow-hidden rounded-xl border text-left shadow-sm transition hover:z-10 hover:border-purple-500 hover:shadow-md ${
-                            m.status === "live"
+                            isActiveHit
+                              ? "z-20 border-amber-500 bg-amber-50/40 ring-2 ring-amber-400 shadow-lg shadow-amber-200/70"
+                              : isSearchHit
+                              ? "z-10 border-purple-400 bg-white ring-2 ring-purple-300/70"
+                              : m.status === "live"
                               ? "border-emerald-400 ring-1 ring-emerald-200"
                               : "border-slate-200 bg-white"
                           }`}
