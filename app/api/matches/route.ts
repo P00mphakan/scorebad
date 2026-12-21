@@ -26,6 +26,7 @@ export async function GET(req: Request) {
 
 /**
  * Assign court / update match scheduling metadata (Admin only)
+ * Supports both single assignment ({ matchId, court, status }) and bulk ({ assignments: [...] }).
  */
 export async function POST(req: Request) {
   const user = await getServerSession();
@@ -40,7 +41,46 @@ export async function POST(req: Request) {
     matchId?: string;
     court?: number | null;
     status?: "pending" | "live";
+    assignments?: { matchId: string; court: number | null }[];
   };
+
+  // Bulk assignment for Day Play auto-queue
+  if (Array.isArray(body.assignments) && body.assignments.length > 0) {
+    const overlays = await readOverlaysAsync();
+    const now = new Date().toISOString();
+    let latestOverlays = overlays;
+
+    for (const item of body.assignments) {
+      if (!item.matchId || !BASE_MATCH_MAP.has(item.matchId)) continue;
+      if (
+        item.court !== null &&
+        !TOURNAMENT_COURTS.includes(item.court as (typeof TOURNAMENT_COURTS)[number])
+      ) {
+        continue;
+      }
+      const prev = latestOverlays[item.matchId];
+      const nextVersion = (prev?.version ?? 0) + 1;
+      latestOverlays = await writeOverlayAsync(item.matchId, {
+        status: prev?.status ?? "pending",
+        scoreA: prev?.scoreA ?? null,
+        scoreB: prev?.scoreB ?? null,
+        winner: prev?.winner ?? null,
+        ...(prev?.rubbers ? { rubbers: prev.rubbers } : {}),
+        court: item.court,
+        version: nextVersion,
+        updatedAt: now,
+        updatedBy: user.username,
+      });
+    }
+
+    publishRealtimeEvent({
+      type: "match_updated",
+      tournamentId: "cmu-badminton-2569",
+      timestamp: now,
+    });
+
+    return NextResponse.json({ matches: hydrateMatches(latestOverlays) });
+  }
 
   if (!body.matchId || !BASE_MATCH_MAP.has(body.matchId)) {
     return NextResponse.json({ error: "ไม่พบรหัสแมตช์ที่ระบุ" }, { status: 404 });

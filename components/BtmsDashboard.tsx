@@ -963,6 +963,13 @@ export default function BtmsDashboard({
                 </p>
                 <div className="space-y-1">
                   <Link
+                    href="/admin/dayplay"
+                    className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
+                  >
+                    <ClipboardList className="h-4 w-4 shrink-0 text-emerald-300" />
+                    คิวแข่งประจำวัน (Day Play)
+                  </Link>
+                  <Link
                     href="/admin/checkin"
                     className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
                   >
