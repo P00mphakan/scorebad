@@ -456,7 +456,10 @@ export default function BtmsDashboard({
     });
   }, [matches, query]);
 
+  const canScore = Boolean(user && user.role !== "pending");
+
   function openScorer(m: HydratedMatch) {
+    if (!canScore) return;
     setSelectedMatchId(m.id);
     setModalError(null);
     setImpactPending(null);
@@ -1017,56 +1020,37 @@ export default function BtmsDashboard({
             )}
           </nav>
 
-          <div className="mt-auto space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
-            {user ? (
-              <>
-                <div className="flex items-center gap-2 text-sm font-bold">
-                  <ShieldCheck className="h-4 w-4 text-emerald-300" />
-                  <span className="truncate">{user.displayName}</span>
-                </div>
-                <p className="text-xs text-purple-100/80">
-                  {user.email} ·{" "}
-                  {user.role === "admin"
-                    ? "ผู้ดูแลระบบ"
-                    : user.role === "referee"
-                    ? "กรรมการ"
-                    : "รออนุมัติสิทธิ์"}
-                </p>
-                <div className="flex gap-2">
-                  <Link
-                    href="/profile"
-                    className="flex flex-1 items-center justify-center rounded-xl bg-purple-600 py-2 text-xs font-bold text-white hover:bg-purple-500"
-                  >
-                    โปรไฟล์
-                  </Link>
-                  <button
-                    onClick={handleLogout}
-                    className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-xs font-bold text-white hover:bg-white/20"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    ออก
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center gap-2 text-sm font-bold">
-                  <Lock className="h-4 w-4 text-amber-300" />
-                  โหมดผู้ชมทั่วไป
-                </div>
-                <p className="text-xs leading-5 text-purple-100/75">
-                  เข้าสู่ระบบเพื่อบันทึกคะแนนและยืนยันผลการแข่งขัน
-                </p>
+          {user && (
+            <div className="mt-auto space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <ShieldCheck className="h-4 w-4 text-emerald-300" />
+                <span className="truncate">{user.displayName}</span>
+              </div>
+              <p className="text-xs text-purple-100/80">
+                {user.email} ·{" "}
+                {user.role === "admin"
+                  ? "ผู้ดูแลระบบ"
+                  : user.role === "referee"
+                  ? "กรรมการ"
+                  : "รออนุมัติสิทธิ์"}
+              </p>
+              <div className="flex gap-2">
                 <Link
-                  href="/login"
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-2 text-xs font-bold text-white hover:bg-purple-500"
+                  href="/profile"
+                  className="flex flex-1 items-center justify-center rounded-xl bg-purple-600 py-2 text-xs font-bold text-white hover:bg-purple-500"
                 >
-                  <LogIn className="h-3.5 w-3.5" />
-                  เข้าสู่ระบบ
+                  โปรไฟล์
                 </Link>
-              </>
-            )}
-          </div>
+                <button
+                  onClick={handleLogout}
+                  className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  ออก
+                </button>
+              </div>
+            </div>
+          )}
         </aside>
 
         {/* Main */}
@@ -1102,10 +1086,10 @@ export default function BtmsDashboard({
                 {isOnline ? "Online" : "Offline"}
                 {pendingQueueCount > 0 ? ` (คิว ${pendingQueueCount})` : ""}
               </span>
-              {user ? (
+              {user && (
                 <div className="flex items-center gap-2">
                   <span className="hidden rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 sm:inline-flex">
-                    {user.role === "admin" ? "ADMIN" : "REFEREE"} · {user.username}
+                    {user.role === "admin" ? "ADMIN" : user.role === "referee" ? "REFEREE" : "PENDING"} · {user.username}
                   </span>
                   <button
                     onClick={handleLogout}
@@ -1115,14 +1099,6 @@ export default function BtmsDashboard({
                     ออกจากระบบ
                   </button>
                 </div>
-              ) : (
-                <Link
-                  href="/login"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-purple-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-purple-800"
-                >
-                  <LogIn className="h-3.5 w-3.5" />
-                  เข้าสู่ระบบ
-                </Link>
               )}
             </div>
           </header>
@@ -1230,7 +1206,8 @@ export default function BtmsDashboard({
                       สายการแข่งขัน {currentCatMeta.name} ({currentCatMeta.shortName})
                     </h2>
                     <p className="mt-1 text-xs text-slate-500">
-                      {currentCatMeta.description} · เส้นสีเขียว = ผ่านเข้ารอบแล้ว · คลิกที่แมตช์เพื่อดูรายละเอียดหรือบันทึกผล
+                      {currentCatMeta.description} · เส้นสีเขียว = ผ่านเข้ารอบแล้ว
+                      {canScore ? " · คลิกที่แมตช์เพื่อบันทึกผล" : ""}
                     </p>
                   </div>
 
@@ -1321,17 +1298,8 @@ export default function BtmsDashboard({
                       ยังไม่มีผลการแข่งขันที่บันทึกไว้
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      เข้าสู่ระบบแล้วคลิกเลือกแมตช์ในสายการแข่งขันเพื่อบันทึกคะแนนจริง
+                      ผลการแข่งขันจะแสดงที่นี่โดยอัตโนมัติทันทีที่มีการบันทึกคะแนน
                     </p>
-                    {!user && (
-                      <Link
-                        href="/login"
-                        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-purple-700 px-4 py-2 text-xs font-bold text-white"
-                      >
-                        <LogIn className="h-3.5 w-3.5" />
-                        เข้าสู่ระบบเพื่อบันทึกผล
-                      </Link>
-                    )}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -1369,12 +1337,14 @@ export default function BtmsDashboard({
                               <span>{slotDisplayName(m.teamB)}</span>
                             </div>
                           </div>
-                          <button
-                            onClick={() => openScorer(m)}
-                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                          >
-                            ดู / แก้ไข
-                          </button>
+                          {canScore && (
+                            <button
+                              onClick={() => openScorer(m)}
+                              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                            >
+                              ดู / แก้ไข
+                            </button>
+                          )}
                         </div>
                         {m.category === "TEAM" && m.rubbers && (
                           <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
@@ -1661,6 +1631,14 @@ export default function BtmsDashboard({
 
             <footer className="pb-5 text-center text-xs text-slate-400">
               CMU Badminton · Chiang Mai University Personnel Badminton Tournament 2569
+              {!user && (
+                <>
+                  {" · "}
+                  <Link href="/login" className="hover:text-purple-700 hover:underline">
+                    สำหรับเจ้าหน้าที่
+                  </Link>
+                </>
+              )}
             </footer>
           </div>
         </section>
