@@ -1240,14 +1240,14 @@ export default function BtmsDashboard({
                 </div>
 
                 {/* Filters: Search + Category + Date */}
-                <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]">
-                  <div className="relative">
+                <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]">
+                  <div className="relative sm:col-span-2 lg:col-span-1">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
                       value={resultsQuery}
                       onChange={(e) => setResultsQuery(e.target.value)}
                       placeholder="ค้นหาชื่อนักกีฬา, ทีม หรือหน่วยงาน (เช่น DENT, ทันต)..."
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-xs outline-none focus:border-purple-500 focus:bg-white"
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs outline-none focus:border-purple-500 focus:bg-white"
                     />
                   </div>
                   <select
@@ -1255,7 +1255,7 @@ export default function BtmsDashboard({
                     onChange={(e) =>
                       setResultsCatFilter(e.target.value as CategoryId | "ALL")
                     }
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold outline-none focus:border-purple-500"
                   >
                     <option value="ALL">ทุกประเภทการแข่งขัน</option>
                     {CATEGORIES.map((c) => (
@@ -1267,7 +1267,7 @@ export default function BtmsDashboard({
                   <select
                     value={resultsDateFilter}
                     onChange={(e) => setResultsDateFilter(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold outline-none focus:border-purple-500"
                   >
                     <option value="ALL">ทุกวันที่แข่งขัน</option>
                     {uniqueDates.map((d) => (
