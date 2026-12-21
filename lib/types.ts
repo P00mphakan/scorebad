@@ -94,10 +94,15 @@ export type HydratedMatch = BaseMatchDef & {
   updatedBy?: string;
 };
 
+export type UserRole = "admin" | "referee" | "pending";
+
 export type SessionUser = {
   username: string;
+  email: string;
   displayName: string;
-  role: "admin" | "referee";
+  role: UserRole;
+  organization?: string;
+  phone?: string;
   assignedCourts?: number[];
 };
 

@@ -13,6 +13,12 @@ export async function POST(req: Request) {
       { status: 401 }
     );
   }
+  if (user.role === "pending") {
+    return NextResponse.json(
+      { error: "บัญชีของคุณยังรออนุมัติสิทธิ์จากผู้ดูแลระบบ (Admin)" },
+      { status: 403 }
+    );
+  }
 
   const body = (await req.json()) as {
     matchId?: string;

@@ -22,6 +22,12 @@ export async function POST(
       { status: 401 }
     );
   }
+  if (user.role === "pending") {
+    return NextResponse.json(
+      { error: "บัญชีของคุณยังรออนุมัติสิทธิ์จากผู้ดูแลระบบ (Admin)" },
+      { status: 403 }
+    );
+  }
 
   const { id } = await context.params;
   const matchId = decodeURIComponent(id);

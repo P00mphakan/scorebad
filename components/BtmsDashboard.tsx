@@ -864,15 +864,28 @@ export default function BtmsDashboard({
                   <span className="truncate">{user.displayName}</span>
                 </div>
                 <p className="text-xs text-purple-100/80">
-                  สิทธิ์: {user.role === "admin" ? "ผู้ดูแลระบบ" : "กรรมการ"} ({user.username})
+                  {user.email} ·{" "}
+                  {user.role === "admin"
+                    ? "ผู้ดูแลระบบ"
+                    : user.role === "referee"
+                    ? "กรรมการ"
+                    : "รออนุมัติสิทธิ์"}
                 </p>
-                <button
-                  onClick={handleLogout}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-white/10 py-2 text-xs font-bold text-white hover:bg-white/20"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  ออกจากระบบ
-                </button>
+                <div className="flex gap-2">
+                  <Link
+                    href="/profile"
+                    className="flex flex-1 items-center justify-center rounded-xl bg-purple-600 py-2 text-xs font-bold text-white hover:bg-purple-500"
+                  >
+                    โปรไฟล์
+                  </Link>
+                  <button
+                    onClick={handleLogout}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-white/10 py-2 text-xs font-bold text-white hover:bg-white/20"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    ออก
+                  </button>
+                </div>
               </>
             ) : (
               <>

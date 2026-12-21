@@ -8,21 +8,30 @@ import {
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as { username?: string; password?: string };
-    const username = typeof body.username === "string" ? body.username : "";
+    const body = (await req.json()) as {
+      email?: string;
+      username?: string;
+      password?: string;
+    };
+    const identifier =
+      typeof body.email === "string" && body.email.trim()
+        ? body.email
+        : typeof body.username === "string"
+        ? body.username
+        : "";
     const password = typeof body.password === "string" ? body.password : "";
 
-    if (!username.trim() || !password) {
+    if (!identifier.trim() || !password) {
       return NextResponse.json(
-        { error: "กรุณากรอกชื่อผู้ใช้และรหัสผ่าน" },
+        { error: "กรุณากรอกอีเมลและรหัสผ่าน" },
         { status: 400 }
       );
     }
 
-    const user = await verifyCredentials(username, password);
+    const user = await verifyCredentials(identifier, password);
     if (!user) {
       return NextResponse.json(
-        { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" },
+        { error: "อีเมลหรือรหัสผ่านไม่ถูกต้อง" },
         { status: 401 }
       );
     }

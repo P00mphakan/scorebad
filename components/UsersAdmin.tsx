@@ -21,9 +21,10 @@ export default function UsersAdmin({
   initialUsers: PublicUser[];
 }) {
   const [users, setUsers] = useState<PublicUser[]>(initialUsers);
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [organization, setOrganization] = useState("");
   const [role, setRole] = useState<"admin" | "referee">("referee");
   const [courts, setCourts] = useState<number[]>([1, 3, 4, 6]);
   const [msg, setMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
@@ -43,9 +44,10 @@ export default function UsersAdmin({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          username,
+          email,
           displayName,
           password,
+          organization,
           role,
           assignedCourts: courts,
         }),
@@ -57,9 +59,10 @@ export default function UsersAdmin({
         return;
       }
       if (data.users) setUsers(data.users);
-      setUsername("");
+      setEmail("");
       setDisplayName("");
       setPassword("");
+      setOrganization("");
       setMsg({ type: "ok", text: "เพิ่มผู้ใช้งานใหม่เรียบร้อยแล้ว" });
     } catch {
       setMsg({ type: "error", text: "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้" });
@@ -70,7 +73,7 @@ export default function UsersAdmin({
 
   async function handleUpdate(
     targetUsername: string,
-    patch: { role?: "admin" | "referee"; assignedCourts?: number[] }
+    patch: { role?: "admin" | "referee" | "pending"; assignedCourts?: number[] }
   ) {
     setMsg(null);
     try {
@@ -159,9 +162,10 @@ export default function UsersAdmin({
           <form onSubmit={handleAdd} className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <input
               required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Username (เช่น court1_ref)"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="อีเมล (เช่น ref1@cmu.ac.th)"
               className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-purple-500 focus:bg-white"
             />
             <input
@@ -187,6 +191,12 @@ export default function UsersAdmin({
               <option value="referee">สิทธิ์: referee (กรรมการสนาม)</option>
               <option value="admin">สิทธิ์: admin (ผู้ดูแลระบบ)</option>
             </select>
+            <input
+              value={organization}
+              onChange={(e) => setOrganization(e.target.value)}
+              placeholder="หน่วยงาน (ไม่บังคับ)"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-purple-500 focus:bg-white"
+            />
 
             <div className="flex flex-wrap items-center gap-2 md:col-span-2 lg:col-span-3">
               <span className="text-xs font-bold text-slate-600">สนามที่รับผิดชอบ:</span>
@@ -228,8 +238,8 @@ export default function UsersAdmin({
             <table className="w-full min-w-[720px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                  <th className="p-3 font-bold">ชื่อผู้ใช้</th>
-                  <th className="p-3 font-bold">ชื่อ-นามสกุล</th>
+                  <th className="p-3 font-bold">อีเมล / บัญชี</th>
+                  <th className="p-3 font-bold">ชื่อ-นามสกุล / หน่วยงาน</th>
                   <th className="p-3 font-bold">สิทธิ์ (Role)</th>
                   <th className="p-3 font-bold">สนามที่ดูแล</th>
                   <th className="p-3 font-bold text-right">จัดการ</th>
@@ -239,31 +249,63 @@ export default function UsersAdmin({
                 {users.map((u) => {
                   const userCourts = u.assignedCourts ?? [1, 3, 4, 6];
                   return (
-                    <tr key={u.username} className="border-b border-slate-100">
-                      <td className="p-3 font-mono font-bold text-slate-900">
-                        {u.username}
-                        {u.username === currentUser.username && (
-                          <span className="ml-1.5 rounded bg-purple-100 px-1.5 py-0.5 font-sans text-[10px] text-purple-700">
-                            คุณ
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-3 font-semibold">{u.displayName}</td>
+                    <tr
+                      key={u.username}
+                      className={`border-b border-slate-100 ${
+                        u.role === "pending" ? "bg-amber-50/70" : ""
+                      }`}
+                    >
                       <td className="p-3">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="font-mono font-bold text-slate-900">
+                          {u.email}
+                          {u.username === currentUser.username && (
+                            <span className="ml-1.5 rounded bg-purple-100 px-1.5 py-0.5 font-sans text-[10px] text-purple-700">
+                              คุณ
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-500">@{u.username}</div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-semibold text-slate-900">{u.displayName}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {[u.organization, u.phone].filter(Boolean).join(" · ") || "-"}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Shield className="h-3.5 w-3.5 text-purple-600" />
                           <select
                             value={u.role}
                             onChange={(e) =>
                               handleUpdate(u.username, {
-                                role: e.target.value as "admin" | "referee",
+                                role: e.target.value as "admin" | "referee" | "pending",
                               })
                             }
-                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold"
+                            className={`rounded-lg border px-2 py-1 text-xs font-bold ${
+                              u.role === "pending"
+                                ? "border-amber-300 bg-amber-100 text-amber-900"
+                                : "border-slate-200 bg-white"
+                            }`}
                           >
-                            <option value="admin">admin</option>
-                            <option value="referee">referee</option>
+                            <option value="pending">pending (รออนุมัติ)</option>
+                            <option value="referee">referee (กรรมการ)</option>
+                            <option value="admin">admin (ผู้ดูแล)</option>
                           </select>
+                          {u.role === "pending" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdate(u.username, {
+                                  role: "referee",
+                                  assignedCourts: [1, 3, 4, 6],
+                                })
+                              }
+                              className="rounded-lg bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white"
+                            >
+                              อนุมัติ
+                            </button>
+                          )}
                         </div>
                       </td>
                       <td className="p-3">

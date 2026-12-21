@@ -29,16 +29,22 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as {
       username?: string;
+      email?: string;
       displayName?: string;
       password?: string;
-      role?: "admin" | "referee";
+      organization?: string;
+      phone?: string;
+      role?: "admin" | "referee" | "pending";
       assignedCourts?: number[];
     };
     const created = await createUserAccount({
-      username: body.username ?? "",
+      username: body.username,
+      email: body.email ?? "",
       displayName: body.displayName ?? "",
       password: body.password ?? "",
-      role: body.role === "admin" ? "admin" : "referee",
+      organization: body.organization,
+      phone: body.phone,
+      role: body.role === "admin" ? "admin" : body.role === "pending" ? "pending" : "referee",
       assignedCourts: body.assignedCourts,
     });
     publishRealtimeEvent({ type: "users_updated", timestamp: new Date().toISOString() });
@@ -58,7 +64,10 @@ export async function PATCH(req: Request) {
     const body = (await req.json()) as {
       username?: string;
       displayName?: string;
-      role?: "admin" | "referee";
+      email?: string;
+      organization?: string;
+      phone?: string;
+      role?: "admin" | "referee" | "pending";
       assignedCourts?: number[];
       password?: string;
     };
@@ -67,6 +76,9 @@ export async function PATCH(req: Request) {
     }
     const updated = await updateUserAccount(body.username, {
       displayName: body.displayName,
+      email: body.email,
+      organization: body.organization,
+      phone: body.phone,
       role: body.role,
       assignedCourts: body.assignedCourts,
       password: body.password,
