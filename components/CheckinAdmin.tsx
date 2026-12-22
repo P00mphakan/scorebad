@@ -6,7 +6,9 @@ import QRCode from "qrcode";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowUpDown,
   CalendarDays,
+  Check,
   CheckCircle2,
   Clock3,
   Copy,
@@ -49,6 +51,28 @@ function getTodayThaiDateStr(): string {
   return `${dd}/${mm}/${yyyy}`;
 }
 
+type CheckinSortBy =
+  | "time_asc"
+  | "pending_first"
+  | "checked_latest"
+  | "name_asc"
+  | "org_asc";
+
+const SORT_OPTIONS: { value: CheckinSortBy; label: string }[] = [
+  { value: "time_asc", label: "เวลาแข่ง (ใกล้สุดก่อน)" },
+  { value: "pending_first", label: "ยังไม่เช็กอินก่อน (ตามเวลาแข่ง)" },
+  { value: "checked_latest", label: "เช็กอินล่าสุดขึ้นบนสุด" },
+  { value: "name_asc", label: "ชื่อทีม / นักกีฬา (ก–ฮ)" },
+  { value: "org_asc", label: "หน่วยงาน / คณะ (A–Z)" },
+];
+
+function parseTimeToMinutes(timeStr?: string): number {
+  if (!timeStr) return 9999;
+  const m = timeStr.match(/(\d{1,2})[.:](\d{2})/);
+  if (!m) return 9999;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
 type CheckinEntry = {
   key: string;
   category: CategoryId;
@@ -57,6 +81,8 @@ type CheckinEntry = {
   rubber?: RubberType;
   rubberLabel?: string;
   firstTime?: string;
+  firstTimeMinutes?: number;
+  firstOrderPlay?: number;
   matchIds?: string[];
 };
 
@@ -83,6 +109,8 @@ export default function CheckinAdmin({
   const [catFilter, setCatFilter] = useState<CategoryId | "ALL">("ALL");
   const [orgFilter, setOrgFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "checked_in" | "pending">("ALL");
+  const [sortBy, setSortBy] = useState<CheckinSortBy>("time_asc");
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [reporterName, setReporterName] = useState("");
   const [message, setMessage] = useState<{ type: "ok" | "error"; text: string } | null>(null);
@@ -149,17 +177,29 @@ export default function CheckinAdmin({
     const byKey = new Map<string, CheckinEntry>();
     const list: CheckinEntry[] = [];
 
-    const addEntry = (entry: CheckinEntry, matchId?: string, time?: string) => {
+    const addEntry = (
+      entry: CheckinEntry,
+      matchId?: string,
+      time?: string,
+      orderPlay?: number
+    ) => {
       const existing = byKey.get(entry.key);
       if (existing) {
         if (matchId && existing.matchIds && !existing.matchIds.includes(matchId)) {
           existing.matchIds.push(matchId);
         }
+        const candMin = parseTimeToMinutes(time);
+        if (candMin < (existing.firstTimeMinutes ?? 9999)) {
+          existing.firstTime = time;
+          existing.firstTimeMinutes = candMin;
+          existing.firstOrderPlay = orderPlay ?? existing.firstOrderPlay;
+        }
         return;
       }
       const next: CheckinEntry = {
         ...entry,
-        ...(time ? { firstTime: time } : {}),
+        ...(time ? { firstTime: time, firstTimeMinutes: parseTimeToMinutes(time) } : {}),
+        ...(typeof orderPlay === "number" ? { firstOrderPlay: orderPlay } : {}),
         ...(matchId ? { matchIds: [matchId] } : {}),
       };
       byKey.set(entry.key, next);
@@ -170,9 +210,9 @@ export default function CheckinAdmin({
       const dayMatches = matches
         .filter((m) => m.status !== "bye" && m.schedule?.date === selectedDate)
         .sort((a, b) => {
-          const ta = (a.schedule?.time ?? "").replace(/[^\d.]/g, "");
-          const tb = (b.schedule?.time ?? "").replace(/[^\d.]/g, "");
-          if (ta !== tb) return ta.localeCompare(tb);
+          const ta = parseTimeToMinutes(a.schedule?.time);
+          const tb = parseTimeToMinutes(b.schedule?.time);
+          if (ta !== tb) return ta - tb;
           return (a.schedule?.orderPlay ?? 999) - (b.schedule?.orderPlay ?? 999);
         });
 
@@ -196,7 +236,8 @@ export default function CheckinAdmin({
                   rubberLabel: label,
                 },
                 m.id,
-                m.schedule?.time
+                m.schedule?.time,
+                m.schedule?.orderPlay
               );
             }
           } else {
@@ -208,7 +249,8 @@ export default function CheckinAdmin({
                 org: s.org,
               },
               m.id,
-              m.schedule?.time
+              m.schedule?.time,
+              m.schedule?.orderPlay
             );
           }
         }
@@ -293,7 +335,7 @@ export default function CheckinAdmin({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return entries.filter((e) => {
+    const list = entries.filter((e) => {
       if (catFilter !== "ALL" && e.category !== catFilter) return false;
       if (orgFilter !== "ALL" && e.org !== orgFilter) return false;
       const rec = checkins[e.key];
@@ -306,7 +348,39 @@ export default function CheckinAdmin({
       }
       return true;
     });
-  }, [entries, checkins, catFilter, orgFilter, statusFilter, query]);
+
+    const compareTime = (a: CheckinEntry, b: CheckinEntry) => {
+      const ta = a.firstTimeMinutes ?? 9999;
+      const tb = b.firstTimeMinutes ?? 9999;
+      if (ta !== tb) return ta - tb;
+      const oa = a.firstOrderPlay ?? 9999;
+      const ob = b.firstOrderPlay ?? 9999;
+      if (oa !== ob) return oa - ob;
+      return a.entryName.localeCompare(b.entryName, "th");
+    };
+
+    return [...list].sort((a, b) => {
+      if (sortBy === "time_asc") return compareTime(a, b);
+      if (sortBy === "pending_first") {
+        const aChecked = checkins[a.key]?.status === "checked_in" ? 1 : 0;
+        const bChecked = checkins[b.key]?.status === "checked_in" ? 1 : 0;
+        if (aChecked !== bChecked) return aChecked - bChecked;
+        return compareTime(a, b);
+      }
+      if (sortBy === "checked_latest") {
+        const aAt = checkins[a.key]?.status === "checked_in" ? Date.parse(checkins[a.key].checkedInAt) || 0 : 0;
+        const bAt = checkins[b.key]?.status === "checked_in" ? Date.parse(checkins[b.key].checkedInAt) || 0 : 0;
+        if (aAt !== bAt) return bAt - aAt;
+        return compareTime(a, b);
+      }
+      if (sortBy === "org_asc") {
+        const cmp = a.org.localeCompare(b.org);
+        return cmp !== 0 ? cmp : compareTime(a, b);
+      }
+      // name_asc
+      return a.entryName.localeCompare(b.entryName, "th");
+    });
+  }, [entries, checkins, catFilter, orgFilter, statusFilter, query, sortBy]);
 
   const summary = useMemo(() => {
     const total = entries.length;
@@ -694,7 +768,7 @@ export default function CheckinAdmin({
               />
             </div>
 
-            <div className="flex gap-1.5">
+            <div className="flex items-center gap-1.5">
               {(
                 [
                   ["ALL", "ทั้งหมด"],
@@ -714,6 +788,56 @@ export default function CheckinAdmin({
                   {label}
                 </button>
               ))}
+
+              {/* Compact Sort By Icon Button + Popover */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setSortMenuOpen((o) => !o)}
+                  title={`เรียงลำดับ: ${SORT_OPTIONS.find((s) => s.value === sortBy)?.label ?? ""}`}
+                  aria-label="เรียงลำดับรายการ"
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                    sortMenuOpen || sortBy !== "time_asc"
+                      ? "border-purple-300 bg-purple-50 text-purple-700"
+                      : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <ArrowUpDown className="h-4 w-4" />
+                </button>
+                {sortMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setSortMenuOpen(false)}
+                    />
+                    <div className="absolute right-0 top-11 z-30 w-60 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                      <p className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        เรียงลำดับ (Sort by)
+                      </p>
+                      {SORT_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setSortBy(opt.value);
+                            setSortMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-bold transition ${
+                            sortBy === opt.value
+                              ? "bg-purple-50 text-purple-800"
+                              : "text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {sortBy === opt.value && (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-purple-700" />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
