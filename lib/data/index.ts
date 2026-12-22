@@ -85,69 +85,146 @@ export function summarizeTeamRubbers(
   teamA: BracketSlot | null,
   teamB: BracketSlot | null
 ): {
+  totalA: number;
+  totalB: number;
+  thirtyA: number;
+  thirtyB: number;
   winsA: number;
   winsB: number;
+  finishedCount: number;
   winner: "A" | "B" | null;
   status: "pending" | "live" | "finished";
   summary: string;
 } {
+  let totalA = 0;
+  let totalB = 0;
+  let thirtyA = 0;
+  let thirtyB = 0;
   let winsA = 0;
   let winsB = 0;
-  let played = 0;
-  const detailsA: string[] = [];
-  const detailsB: string[] = [];
+  let finishedCount = 0;
+  let hasAnyScore = false;
 
   for (const r of rubbers) {
-    if (r.status === "finished" && r.winner) {
-      played++;
-      if (r.winner === "A") {
-        winsA++;
-        detailsA.push(`ชนะ${r.label}`);
-        detailsB.push(`แพ้${r.label}`);
-      } else {
-        winsB++;
-        detailsB.push(`ชนะ${r.label}`);
-        detailsA.push(`แพ้${r.label}`);
-      }
+    if (r.scoreA !== null || r.scoreB !== null) {
+      hasAnyScore = true;
+    }
+    const sA = r.scoreA ?? 0;
+    const sB = r.scoreB ?? 0;
+    totalA += sA;
+    totalB += sB;
+    if (r.scoreA === 30) thirtyA++;
+    if (r.scoreB === 30) thirtyB++;
+
+    if (r.status === "finished" && r.scoreA !== null && r.scoreB !== null) {
+      finishedCount++;
+      if (r.scoreA > r.scoreB) winsA++;
+      else if (r.scoreB > r.scoreA) winsB++;
     }
   }
 
   const nameA = teamA?.name && !teamA.isBye ? teamA.name : "ทีม 1";
   const nameB = teamB?.name && !teamB.isBye ? teamB.name : "ทีม 2";
 
-  if (winsA >= 2) {
+  // Decision rule requires all 3 rubbers (MD, WD, XD) to be completed
+  if (finishedCount === 3) {
+    // Rule 1: Highest total raw points across all 3 rubbers wins
+    if (totalA > totalB) {
+      return {
+        totalA,
+        totalB,
+        thirtyA,
+        thirtyB,
+        winsA,
+        winsB,
+        finishedCount,
+        winner: "A",
+        status: "finished",
+        summary: `${nameA} ชนะด้วยคะแนนดิบรวม ${totalA}-${totalB} (คู่ 30 แต้ม: ${thirtyA}-${thirtyB})`,
+      };
+    }
+    if (totalB > totalA) {
+      return {
+        totalA,
+        totalB,
+        thirtyA,
+        thirtyB,
+        winsA,
+        winsB,
+        finishedCount,
+        winner: "B",
+        status: "finished",
+        summary: `${nameB} ชนะด้วยคะแนนดิบรวม ${totalB}-${totalA} (คู่ 30 แต้ม: ${thirtyB}-${thirtyA})`,
+      };
+    }
+    // Rule 2: If total raw points are tied, most 30-point rubbers wins
+    if (thirtyA > thirtyB) {
+      return {
+        totalA,
+        totalB,
+        thirtyA,
+        thirtyB,
+        winsA,
+        winsB,
+        finishedCount,
+        winner: "A",
+        status: "finished",
+        summary: `${nameA} ชนะ (คะแนนดิบรวมเท่ากัน ${totalA}-${totalB} · ชนะด้วยจำนวนคู่ที่ได้ 30 แต้ม ${thirtyA}-${thirtyB} คู่)`,
+      };
+    }
+    if (thirtyB > thirtyA) {
+      return {
+        totalA,
+        totalB,
+        thirtyA,
+        thirtyB,
+        winsA,
+        winsB,
+        finishedCount,
+        winner: "B",
+        status: "finished",
+        summary: `${nameB} ชนะ (คะแนนดิบรวมเท่ากัน ${totalA}-${totalB} · ชนะด้วยจำนวนคู่ที่ได้ 30 แต้ม ${thirtyB}-${thirtyA} คู่)`,
+      };
+    }
     return {
+      totalA,
+      totalB,
+      thirtyA,
+      thirtyB,
       winsA,
       winsB,
-      winner: "A",
-      status: "finished",
-      summary: `${nameA} ชนะ ${winsA}-${winsB} คู่ (${detailsA.join(" · ")})`,
-    };
-  }
-  if (winsB >= 2) {
-    return {
-      winsA,
-      winsB,
-      winner: "B",
-      status: "finished",
-      summary: `${nameB} ชนะ ${winsB}-${winsA} คู่ (${detailsB.join(" · ")})`,
-    };
-  }
-  if (played > 0) {
-    return {
-      winsA,
-      winsB,
+      finishedCount,
       winner: null,
       status: "live",
-      summary: `กำลังแข่งขัน (${nameA} ${winsA} - ${winsB} ${nameB} คู่ · ต้องชนะ 2 ใน 3 คู่)`,
+      summary: `คะแนนดิบรวมเท่ากัน ${totalA}-${totalB} และจำนวนคู่ที่ได้ 30 แต้มเท่ากัน (${thirtyA}-${thirtyB})`,
+    };
+  }
+
+  if (hasAnyScore || finishedCount > 0) {
+    return {
+      totalA,
+      totalB,
+      thirtyA,
+      thirtyB,
+      winsA,
+      winsB,
+      finishedCount,
+      winner: null,
+      status: "live",
+      summary: `กำลังแข่งขัน (${nameA} ${totalA} - ${totalB} ${nameB} · จบแล้ว ${finishedCount}/3 คู่ · คู่ 30 แต้ม: ${thirtyA}-${thirtyB})`,
     };
   }
   return {
+    totalA: 0,
+    totalB: 0,
+    thirtyA: 0,
+    thirtyB: 0,
     winsA: 0,
     winsB: 0,
+    finishedCount: 0,
     winner: null,
     status: "pending",
-    summary: "ยังไม่แข่งขัน (ลำดับ: ชายคู่ → หญิงคู่ → คู่ผสม · ชนะ 2 ใน 3 คู่)",
+    summary: "ยังไม่แข่งขัน (แข่งครบ 3 คู่: ชายคู่ · หญิงคู่ · คู่ผสม · ตัดสินจากคะแนนดิบรวมสูงสุด, เท่ากันดูจำนวนคู่ที่ได้ 30 แต้ม)",
   };
 }
 
@@ -209,8 +286,8 @@ export function hydrateMatches(
       const agg = summarizeTeamRubbers(rubbers, m.teamA, m.teamB);
       m.teamWinsA = agg.winsA;
       m.teamWinsB = agg.winsB;
-      m.scoreA = agg.winsA;
-      m.scoreB = agg.winsB;
+      m.scoreA = agg.totalA;
+      m.scoreB = agg.totalB;
       m.winner = agg.winner;
       m.status = agg.status;
       m.teamSummary = agg.summary;

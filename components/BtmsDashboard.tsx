@@ -601,43 +601,70 @@ export default function BtmsDashboard({
 
   const draftTeamSummary = useMemo(() => {
     if (!selectedMatch || selectedMatch.category !== "TEAM") return null;
-    let wA = 0;
-    let wB = 0;
-    const dA: string[] = [];
-    const dB: string[] = [];
+    let totalA = 0;
+    let totalB = 0;
+    let thirtyA = 0;
+    let thirtyB = 0;
+    let finishedCount = 0;
     for (const r of draftRubbers) {
-      if (r.status === "finished" && r.winner) {
-        if (r.winner === "A") {
-          wA++;
-          dA.push(`ชนะ${r.label}`);
-          dB.push(`แพ้${r.label}`);
-        } else {
-          wB++;
-          dB.push(`ชนะ${r.label}`);
-          dA.push(`แพ้${r.label}`);
-        }
+      totalA += r.scoreA ?? 0;
+      totalB += r.scoreB ?? 0;
+      if (r.scoreA === 30) thirtyA++;
+      if (r.scoreB === 30) thirtyB++;
+      if (r.status === "finished" && r.scoreA !== null && r.scoreB !== null) {
+        finishedCount++;
       }
     }
     const nA = selectedMatch.teamA?.name ?? "ทีม 1";
     const nB = selectedMatch.teamB?.name ?? "ทีม 2";
-    if (wA >= 2)
-      return {
-        wA,
-        wB,
-        text: `${nA} ชนะ ${wA}-${wB} คู่ (${dA.join(" · ")})`,
-        done: true,
-      };
-    if (wB >= 2)
-      return {
-        wA,
-        wB,
-        text: `${nB} ชนะ ${wB}-${wA} คู่ (${dB.join(" · ")})`,
-        done: true,
-      };
+    if (finishedCount === 3) {
+      if (totalA > totalB) {
+        return {
+          totalA,
+          totalB,
+          thirtyA,
+          thirtyB,
+          text: `${nA} ชนะด้วยคะแนนดิบรวม ${totalA}-${totalB} (คู่ที่ได้ 30 แต้ม: ${thirtyA}-${thirtyB})`,
+          done: true,
+        };
+      }
+      if (totalB > totalA) {
+        return {
+          totalA,
+          totalB,
+          thirtyA,
+          thirtyB,
+          text: `${nB} ชนะด้วยคะแนนดิบรวม ${totalB}-${totalA} (คู่ที่ได้ 30 แต้ม: ${thirtyB}-${thirtyA})`,
+          done: true,
+        };
+      }
+      if (thirtyA > thirtyB) {
+        return {
+          totalA,
+          totalB,
+          thirtyA,
+          thirtyB,
+          text: `${nA} ชนะ (คะแนนดิบรวมเท่ากัน ${totalA}-${totalB} · ชนะด้วยจำนวนคู่ที่ได้ 30 แต้ม ${thirtyA}-${thirtyB} คู่)`,
+          done: true,
+        };
+      }
+      if (thirtyB > thirtyA) {
+        return {
+          totalA,
+          totalB,
+          thirtyA,
+          thirtyB,
+          text: `${nB} ชนะ (คะแนนดิบรวมเท่ากัน ${totalA}-${totalB} · ชนะด้วยจำนวนคู่ที่ได้ 30 แต้ม ${thirtyB}-${thirtyA} คู่)`,
+          done: true,
+        };
+      }
+    }
     return {
-      wA,
-      wB,
-      text: `ผลรวมตอนนี้: ${nA} ${wA} - ${wB} ${nB} คู่ (ต้องชนะ 2 ใน 3 คู่)`,
+      totalA,
+      totalB,
+      thirtyA,
+      thirtyB,
+      text: `คะแนนดิบรวมตอนนี้: ${nA} ${totalA} - ${totalB} ${nB} · จบแล้ว ${finishedCount}/3 คู่ (คู่ 30 แต้ม: ${thirtyA}-${thirtyB})`,
       done: false,
     };
   }, [draftRubbers, selectedMatch]);
@@ -747,6 +774,9 @@ export default function BtmsDashboard({
           if (restPayload.games) {
             nextScoreA = restPayload.games.filter((g) => g.status === "finished" && g.winner === "A").length;
             nextScoreB = restPayload.games.filter((g) => g.status === "finished" && g.winner === "B").length;
+          } else if (restPayload.rubbers) {
+            nextScoreA = restPayload.rubbers.reduce((acc, r) => acc + (r.scoreA ?? 0), 0);
+            nextScoreB = restPayload.rubbers.reduce((acc, r) => acc + (r.scoreB ?? 0), 0);
           }
           return {
             ...m,
@@ -1328,7 +1358,7 @@ export default function BtmsDashboard({
                       </span>
                       <span className="flex items-center gap-1.5">
                         <MapPin className="h-4 w-4" />
-                        ประเภททีม: ชายคู่ → หญิงคู่ → คู่ผสม (ชนะ 2 ใน 3 คู่)
+                        ประเภททีม: ชายคู่ · หญิงคู่ · คู่ผสม (ตัดสินคะแนนดิบรวม 3 คู่ · เท่ากันดูคู่ 30 แต้ม)
                       </span>
                     </div>
                   </div>
@@ -2040,8 +2070,8 @@ export default function BtmsDashboard({
                 <h3 className="mt-0.5 text-lg font-black text-slate-900">
                   {selectedMatch.category === "TEAM"
                     ? canScore
-                      ? "ผลการแข่งขันประเภททีม (3 คู่ · ชนะ 2 ใน 3)"
-                      : "รายละเอียดการแข่งขันประเภททีม (3 คู่ · ชนะ 2 ใน 3)"
+                      ? "ผลการแข่งขันประเภททีม (รวมคะแนนดิบ 3 คู่ · เท่ากันดูคู่ 30 แต้ม)"
+                      : "รายละเอียดการแข่งขันประเภททีม (รวมคะแนนดิบ 3 คู่)"
                     : canScore
                     ? "รายงานผลการแข่งขัน"
                     : "รายละเอียดการแข่งขัน"}
@@ -2366,7 +2396,20 @@ export default function BtmsDashboard({
                         <button
                           type="button"
                           disabled={saving}
-                          onClick={() => saveScore({ rubbers: draftRubbers, keepOpen: true })}
+                          onClick={() => {
+                            const finalized: RubberScore[] = draftRubbers.map((r) => {
+                              if (r.scoreA !== null && r.scoreB !== null && r.scoreA !== r.scoreB) {
+                                return {
+                                  ...r,
+                                  status: "finished",
+                                  winner: r.scoreA > r.scoreB ? "A" : "B",
+                                };
+                              }
+                              return r;
+                            });
+                            setDraftRubbers(finalized);
+                            saveScore({ rubbers: finalized, keepOpen: true });
+                          }}
                           className="flex-1 rounded-xl bg-purple-700 py-3 text-sm font-bold text-white hover:bg-purple-800 disabled:opacity-60"
                         >
                           {saving ? "กำลังบันทึก..." : "บันทึกผลประเภททีม"}

@@ -212,8 +212,8 @@ export async function POST(
 
     const nextOverlays = await writeOverlayAsync(matchId, {
       status: agg.status,
-      scoreA: agg.winsA,
-      scoreB: agg.winsB,
+      scoreA: agg.totalA,
+      scoreB: agg.totalB,
       winner: agg.winner,
       rubbers: sanitized,
       court: targetCourt,
@@ -228,8 +228,8 @@ export async function POST(
       action: agg.status === "finished" ? "finish" : "set_score",
       prevScoreA: prev?.scoreA ?? null,
       prevScoreB: prev?.scoreB ?? null,
-      nextScoreA: agg.winsA,
-      nextScoreB: agg.winsB,
+      nextScoreA: agg.totalA,
+      nextScoreB: agg.totalB,
       version: nextVersion,
       actor: user.username,
       timestamp: now,

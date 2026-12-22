@@ -214,7 +214,7 @@ export type ImportPreviewJob = {
 };
 
 export const CATEGORIES: CategoryMeta[] = [
-  { id: "TEAM", name: "ประเภททีม", shortName: "TEAM", description: "ชายคู่ · หญิงคู่ · คู่ผสม (ชนะ 2 ใน 3 คู่)", drawSize: 64, totalMatches: 63, isTeam: true },
+  { id: "TEAM", name: "ประเภททีม", shortName: "TEAM", description: "ชายคู่ · หญิงคู่ · คู่ผสม (รวมคะแนนดิบ 3 คู่ · เท่ากันดูจำนวนคู่ 30 แต้ม)", drawSize: 64, totalMatches: 63, isTeam: true },
   { id: "MD", name: "ชายคู่ ทั่วไป", shortName: "MD", description: "ประเภทชายคู่ ไม่จำกัดอายุ", drawSize: 32, totalMatches: 31, isTeam: false },
   { id: "WD", name: "หญิงคู่ ทั่วไป", shortName: "WD", description: "ประเภทหญิงคู่ ไม่จำกัดอายุ", drawSize: 32, totalMatches: 31, isTeam: false },
   { id: "XD", name: "คู่ผสม ทั่วไป", shortName: "XD", description: "ประเภทคู่ผสม ไม่จำกัดอายุ", drawSize: 64, totalMatches: 63, isTeam: false },
