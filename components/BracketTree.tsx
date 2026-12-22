@@ -123,7 +123,6 @@ function BracketTree({
   const matchCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const switchingFromSearchRef = useRef(false);
   const [activeRoundIdx, setActiveRoundIdx] = useState(0);
-  const [isMobile, setIsMobile] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchCursor, setSearchCursor] = useState(0);
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
@@ -145,23 +144,45 @@ function BracketTree({
     }
   }, [firstMatchId]);
 
+  // Remember user's compactStack preference in localStorage (never override on mobile resize!)
   useEffect(() => {
-    const check = () => {
-      const mobile = window.innerWidth < 768;
-      setIsMobile(mobile);
-      if (mobile) setCompactStack(true);
-    };
-    check();
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
+    try {
+      const saved = localStorage.getItem("cmu_bracket_compact");
+      if (saved === "1") setCompactStack(true);
+      else if (saved === "0") setCompactStack(false);
+    } catch {
+      // ignore storage restrictions
+    }
   }, []);
+
+  function toggleCompactStack() {
+    setCompactStack((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("cmu_bracket_compact", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
 
   function handleBracketScroll() {
     const el = scrollRef.current;
     if (!el) return;
     const step = CARD_W + CONN_W;
-    const idx = Math.max(0, Math.round(el.scrollLeft / step));
-    setActiveRoundIdx(idx);
+    const raw = el.scrollLeft / step;
+    const maxIdx = Math.max(0, visibleRounds.length - 1);
+    setActiveRoundIdx((prev) => {
+      // Smooth hysteresis: hide earlier round once ~65% scrolled off-screen, bring back at ~45%
+      if (raw >= prev + 0.65) {
+        return Math.min(maxIdx, Math.floor(raw + 0.35));
+      }
+      if (raw <= prev - 0.55) {
+        return Math.max(0, Math.ceil(raw - 0.35));
+      }
+      return prev;
+    });
   }
 
   function jumpToRound(idx: number) {
@@ -194,27 +215,21 @@ function BracketTree({
 
   const cardH = isTeam ? TEAM_CARD_H : PAIR_CARD_H;
   const unitH = cardH + BASE_GAP;
-  const activeColCount =
-    isMobile && compactStack
-      ? visibleRounds[Math.min(activeRoundIdx, Math.max(0, visibleRounds.length - 1))]?.items
-          .length ?? 1
-      : visibleRounds[0]?.items.length ?? 1;
-  const baseCount = visibleRounds[0]?.items.length ?? 1;
-  const totalH = Math.max(
-    (isMobile && compactStack ? activeColCount : baseCount) * unitH,
-    180
-  );
-  const svgH = Math.max(baseCount * unitH, 180);
+  const focusCol = Math.min(activeRoundIdx, Math.max(0, visibleRounds.length - 1));
+  const activeColCount = visibleRounds[focusCol]?.items.length ?? 1;
+  const totalH = Math.max(activeColCount * unitH, 180);
+  const svgH = totalH;
   const championSlot = rounds[rounds.length - 1]?.items[0]?.winnerSlot ?? null;
 
-  // Precompute center Y of every match in every visible round.
-  // In compactStack mode (default on Mobile!), EVERY round packs matches tightly from the top
-  // with the exact same 8px gap as Round 64 — so #57, #58, #59, #60 sit together on ONE screen!
+  // Dynamic Tree Auto-Compact:
+  // - Columns scrolled off-screen to the left (r < focusCol) fade out cleanly and reappear when scrolled back.
+  // - The leftmost visible column (r === focusCol) packs tightly at unitH (cardH + 8px).
+  // - Subsequent columns (r > focusCol) center cleanly between their 2 feeder matches with elbow connectors!
   const centerYs = useMemo(() => {
     const res: number[][] = [];
     for (let r = 0; r < visibleRounds.length; r++) {
       const count = visibleRounds[r].items.length;
-      if (r === 0 || compactStack) {
+      if (compactStack || r <= focusCol) {
         res.push(Array.from({ length: count }, (_, i) => i * unitH + cardH / 2));
       } else {
         const prev = res[r - 1];
@@ -228,7 +243,7 @@ function BracketTree({
       }
     }
     return res;
-  }, [visibleRounds, unitH, cardH, compactStack]);
+  }, [visibleRounds, unitH, cardH, compactStack, focusCol]);
 
   const showChampion = true;
 
@@ -467,7 +482,7 @@ function BracketTree({
 
           <button
             type="button"
-            onClick={() => setCompactStack((v) => !v)}
+            onClick={toggleCompactStack}
             className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
               compactStack
                 ? "bg-emerald-700 text-white shadow-sm"
@@ -513,13 +528,18 @@ function BracketTree({
       <div
         ref={scrollRef}
         onScroll={handleBracketScroll}
-        className="overflow-x-auto pb-4 scroll-smooth snap-x snap-mandatory md:snap-none"
+        className="overflow-x-auto pb-4 scroll-smooth snap-x snap-proximity md:snap-none"
       >
         <div className="inline-flex flex-col">
           {/* Round Headers */}
           <div className="mb-3 flex items-center">
             {visibleRounds.map((r, rIdx) => (
-              <div key={r.label} className="flex items-center">
+              <div
+                key={r.label}
+                className={`flex items-center transition-opacity duration-300 ease-out ${
+                  rIdx < focusCol ? "opacity-0" : "opacity-100"
+                }`}
+              >
                 <div
                   style={{ width: CARD_W }}
                   className="rounded-xl bg-slate-100 px-3 py-2 text-center text-xs font-black text-slate-700"
@@ -553,21 +573,21 @@ function BracketTree({
               const nextR = visibleRounds[rIdx + 1];
               const colCenters = centerYs[rIdx];
               const nextCenters = centerYs[rIdx + 1];
+              const isPassedRound = rIdx < focusCol;
 
               return (
-                <div key={r.label} className="flex items-stretch">
+                <div
+                  key={r.label}
+                  className={`flex items-stretch transition-opacity duration-300 ease-out ${
+                    isPassedRound ? "pointer-events-none opacity-0" : "opacity-100"
+                  }`}
+                >
                   {/* Match Column */}
                   <div
-                    className="relative shrink-0 snap-center origin-top transition-all duration-300 ease-out"
+                    className="relative shrink-0 snap-start origin-top transition-all duration-300 ease-out"
                     style={{
                       width: CARD_W,
                       height: totalH,
-                      transform:
-                        isMobile && Math.abs(activeRoundIdx - rIdx) > 0
-                          ? "scale(0.92)"
-                          : "scale(1)",
-                      opacity:
-                        isMobile && Math.abs(activeRoundIdx - rIdx) > 0 ? 0.68 : 1,
                     }}
                   >
                     {r.items.map((m, i) => {
@@ -609,7 +629,7 @@ function BracketTree({
                             height: cardH,
                             width: CARD_W,
                           }}
-                          className={`group absolute left-0 flex flex-col justify-between overflow-hidden rounded-xl border text-left shadow-sm transition hover:z-10 hover:border-purple-500 hover:shadow-md ${
+                          className={`group absolute left-0 flex flex-col justify-between overflow-hidden rounded-xl border text-left shadow-sm transition-[top,opacity,border-color,box-shadow] duration-300 ease-out hover:z-10 hover:border-purple-500 hover:shadow-md ${
                             isActiveHit
                               ? "z-20 border-amber-500 bg-amber-50/40 ring-2 ring-amber-400 shadow-lg shadow-amber-200/70"
                               : isSearchHit
@@ -745,7 +765,7 @@ function BracketTree({
                   {nextR && (
                     <svg
                       width={CONN_W}
-                      height={isMobile && compactStack ? totalH : svgH}
+                      height={svgH}
                       className="shrink-0 overflow-hidden"
                       aria-hidden="true"
                     >
@@ -862,10 +882,6 @@ function BracketTree({
                 style={{
                   width: 176,
                   height: totalH,
-                  transform:
-                    isMobile && activeRoundIdx < visibleRounds.length
-                      ? "scale(0.92)"
-                      : "scale(1)",
                 }}
               >
                 <div
