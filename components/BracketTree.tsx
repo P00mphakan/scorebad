@@ -117,7 +117,6 @@ function BracketTree({
   onSelectMatch: (m: HydratedMatch) => void;
   onChangeCategory?: (cat: CategoryId) => void;
 }) {
-  const [halfFilter, setHalfFilter] = useState<"ALL" | "TOP" | "BOTTOM">("ALL");
   const [startRoundIdx, setStartRoundIdx] = useState<number>(0);
   const [compactStack, setCompactStack] = useState<boolean>(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -135,7 +134,6 @@ function BracketTree({
   const firstMatchId = matches[0]?.id ?? "";
   useEffect(() => {
     setStartRoundIdx(0);
-    setHalfFilter("ALL");
     setActiveRoundIdx(0);
     if (switchingFromSearchRef.current) {
       switchingFromSearchRef.current = false;
@@ -189,23 +187,10 @@ function BracketTree({
       }));
   }, [matches]);
 
-  const firstRoundCount = rounds[0]?.items.length ?? 0;
-  const supportsHalf = firstRoundCount >= 16 && startRoundIdx === 0;
-
   // Slice rounds starting from startRoundIdx so later rounds auto-compact vertically to fit ONE screen!
   const visibleRounds = useMemo(() => {
-    const sliced = rounds.slice(Math.min(startRoundIdx, Math.max(0, rounds.length - 1)));
-    if (!supportsHalf || halfFilter === "ALL") return sliced;
-    return sliced
-      .slice(0, -1) // exclude final single match when viewing one half
-      .map((r) => {
-        const halfLen = Math.ceil(r.items.length / 2);
-        return {
-          label: r.label,
-          items: halfFilter === "TOP" ? r.items.slice(0, halfLen) : r.items.slice(halfLen),
-        };
-      });
-  }, [rounds, startRoundIdx, halfFilter, supportsHalf]);
+    return rounds.slice(Math.min(startRoundIdx, Math.max(0, rounds.length - 1)));
+  }, [rounds, startRoundIdx]);
 
   const cardH = isTeam ? TEAM_CARD_H : PAIR_CARD_H;
   const unitH = cardH + BASE_GAP;
@@ -245,7 +230,7 @@ function BracketTree({
     return res;
   }, [visibleRounds, unitH, cardH, compactStack]);
 
-  const showChampion = halfFilter === "ALL" || !supportsHalf;
+  const showChampion = true;
 
   // Search matches across ALL categories by Match ID, #Match No, player name, or org code
   const matchedMatches = useMemo(() => {
@@ -326,10 +311,6 @@ function BracketTree({
         setStartRoundIdx(targetRoundPos);
         needsLayoutReset = true;
       }
-      if (halfFilter !== "ALL") {
-        setHalfFilter("ALL");
-        needsLayoutReset = true;
-      }
       if (needsLayoutReset) {
         setPendingScrollId(target.id);
         return;
@@ -341,7 +322,7 @@ function BracketTree({
         setPendingScrollId(target.id);
       }
     },
-    [rounds, startRoundIdx, halfFilter, currentCategory, onChangeCategory]
+    [rounds, startRoundIdx, currentCategory, onChangeCategory]
   );
 
   // Auto-jump to first match when search query changes
@@ -389,7 +370,6 @@ function BracketTree({
                 type="button"
                 onClick={() => {
                   setStartRoundIdx(idx);
-                  setHalfFilter("ALL");
                   setActiveRoundIdx(0);
                   if (scrollRef.current) scrollRef.current.scrollTo({ left: 0, behavior: "smooth" });
                 }}
@@ -496,31 +476,6 @@ function BracketTree({
           >
             {compactStack ? "เรียงชิดทุกรอบ ✓" : "เรียงชิดทุกรอบ"}
           </button>
-          {supportsHalf && (
-            <>
-              <span className="ml-1 text-xs font-bold text-slate-500">ส่วน:</span>
-              {(
-                [
-                  ["ALL", "ทั้งหมด"],
-                  ["TOP", "ครึ่งบน"],
-                  ["BOTTOM", "ครึ่งล่าง"],
-                ] as const
-              ).map(([val, label]) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setHalfFilter(val)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                    halfFilter === val
-                      ? "bg-slate-800 text-white"
-                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </>
-          )}
         </div>
       </div>
 
