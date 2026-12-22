@@ -38,6 +38,7 @@ import BracketTree, {
   OrgLogo,
   formatThaiDate,
 } from "@/components/BracketTree";
+import { getBangkokNowParts, parseThaiDateNum } from "@/lib/checkin-gate";
 import { ORG_LOGOS } from "@/lib/logos";
 import {
   CATEGORIES,
@@ -144,7 +145,36 @@ export default function BtmsDashboard({
   const [orgSaveMsg, setOrgSaveMsg] = useState<string | null>(null);
   const [savingOrg, setSavingOrg] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>("สายการแข่งขัน");
-  const [category, setCategory] = useState<CategoryId>("TEAM");
+  const { defaultCategory, todayCategories } = useMemo(() => {
+    const bkk = getBangkokNowParts();
+    const dates = [
+      ...new Set(
+        initialMatches
+          .filter((m) => m.status !== "bye" && m.schedule?.date)
+          .map((m) => m.schedule!.date)
+      ),
+    ].sort((a, b) => parseThaiDateNum(a) - parseThaiDateNum(b));
+
+    const targetDate =
+      (dates.includes(bkk.thaiDateStr) ? bkk.thaiDateStr : null) ??
+      dates.find((d) => parseThaiDateNum(d) >= bkk.thaiDateNum) ??
+      dates[dates.length - 1] ??
+      "";
+
+    const cats = new Set<CategoryId>();
+    if (targetDate) {
+      for (const m of initialMatches) {
+        if (m.status !== "bye" && m.schedule?.date === targetDate) {
+          cats.add(m.category);
+        }
+      }
+    }
+    const firstActive =
+      CATEGORIES.find((c) => cats.has(c.id))?.id ?? CATEGORIES[0].id;
+    return { defaultCategory: firstActive, todayCategories: cats };
+  }, [initialMatches]);
+
+  const [category, setCategory] = useState<CategoryId>(defaultCategory);
   const [scheduleDayFilter, setScheduleDayFilter] = useState<string>("ALL");
   const [scheduleCatFilter, setScheduleCatFilter] = useState<CategoryId | "ALL">("ALL");
   const [resultsCatFilter, setResultsCatFilter] = useState<CategoryId | "ALL">("ALL");
@@ -1421,23 +1451,34 @@ export default function BtmsDashboard({
                           : "flex-wrap"
                       }`}
                     >
-                      {CATEGORIES.map((c) => (
-                        <button
-                          key={c.id}
-                          onClick={() => setCategory(c.id)}
-                          className={`shrink-0 font-bold transition ${
-                            isCategorySticky
-                              ? "rounded-lg px-2.5 py-1 text-[11px]"
-                              : "rounded-xl px-3 py-1.5 text-xs"
-                          } ${
-                            category === c.id
-                              ? "bg-purple-700 text-white shadow-sm"
-                              : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                          }`}
-                        >
-                          {c.shortName}
-                        </button>
-                      ))}
+                      {CATEGORIES.map((c) => {
+                        const playsToday = todayCategories.has(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            onClick={() => setCategory(c.id)}
+                            title={playsToday ? `${c.name} · มีคิวแข่งวันนี้` : c.name}
+                            className={`inline-flex shrink-0 items-center gap-1.5 font-bold transition ${
+                              isCategorySticky
+                                ? "rounded-lg px-2.5 py-1 text-[11px]"
+                                : "rounded-xl px-3 py-1.5 text-xs"
+                            } ${
+                              category === c.id
+                                ? "bg-purple-700 text-white shadow-sm"
+                                : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                            }`}
+                          >
+                            {playsToday && (
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  category === c.id ? "bg-emerald-300" : "bg-emerald-500"
+                                }`}
+                              />
+                            )}
+                            {c.shortName}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

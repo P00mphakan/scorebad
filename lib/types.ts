@@ -216,13 +216,13 @@ export type ImportPreviewJob = {
 export const CATEGORIES: CategoryMeta[] = [
   { id: "TEAM", name: "ประเภททีม", shortName: "TEAM", description: "ชายคู่ · หญิงคู่ · คู่ผสม (ชนะ 2 ใน 3 คู่)", drawSize: 64, totalMatches: 63, isTeam: true },
   { id: "MD", name: "ชายคู่ ทั่วไป", shortName: "MD", description: "ประเภทชายคู่ ไม่จำกัดอายุ", drawSize: 32, totalMatches: 31, isTeam: false },
-  { id: "MD35", name: "ชายคู่ 35+", shortName: "MD35", description: "ประเภทชายคู่ รุ่นอายุ 35 ปีขึ้นไป", drawSize: 16, totalMatches: 15, isTeam: false },
-  { id: "OPEN", name: "ประเภท Open", shortName: "OPEN", description: "คู่ผสม/ชายคู่ รุ่น Open", drawSize: 16, totalMatches: 15, isTeam: false },
   { id: "WD", name: "หญิงคู่ ทั่วไป", shortName: "WD", description: "ประเภทหญิงคู่ ไม่จำกัดอายุ", drawSize: 32, totalMatches: 31, isTeam: false },
-  { id: "WD40", name: "หญิงคู่ 40+", shortName: "WD40", description: "ประเภทหญิงคู่ รุ่นอายุ 40 ปีขึ้นไป", drawSize: 16, totalMatches: 15, isTeam: false },
   { id: "XD", name: "คู่ผสม ทั่วไป", shortName: "XD", description: "ประเภทคู่ผสม ไม่จำกัดอายุ", drawSize: 64, totalMatches: 63, isTeam: false },
+  { id: "MD35", name: "ชายคู่ 35+", shortName: "MD35", description: "ประเภทชายคู่ รุ่นอายุ 35 ปีขึ้นไป", drawSize: 16, totalMatches: 15, isTeam: false },
   { id: "XD35", name: "คู่ผสม 35+", shortName: "XD35", description: "ประเภทคู่ผสม รุ่นอายุ 35 ปีขึ้นไป", drawSize: 8, totalMatches: 7, isTeam: false },
+  { id: "WD40", name: "หญิงคู่ 40+", shortName: "WD40", description: "ประเภทหญิงคู่ รุ่นอายุ 40 ปีขึ้นไป", drawSize: 16, totalMatches: 15, isTeam: false },
   { id: "XD40", name: "คู่ผสม 40+", shortName: "XD40", description: "ประเภทคู่ผสม รุ่นอายุ 40 ปีขึ้นไป", drawSize: 16, totalMatches: 15, isTeam: false },
+  { id: "OPEN", name: "ประเภท Open", shortName: "OPEN", description: "คู่ผสม/ชายคู่ รุ่น Open", drawSize: 16, totalMatches: 15, isTeam: false },
 ];
 
 export const DEFAULT_RUBBERS: RubberScore[] = [
