@@ -31,6 +31,20 @@ export type RubberScore = {
   status: "pending" | "finished";
 };
 
+export type GameScore = {
+  game: 1 | 2 | 3;
+  scoreA: number | null;
+  scoreB: number | null;
+  winner: "A" | "B" | null;
+  status: "pending" | "finished";
+};
+
+export const DEFAULT_GAMES: GameScore[] = [
+  { game: 1, scoreA: null, scoreB: null, winner: null, status: "pending" },
+  { game: 2, scoreA: null, scoreB: null, winner: null, status: "pending" },
+  { game: 3, scoreA: null, scoreB: null, winner: null, status: "pending" },
+];
+
 export type MatchStatus = "pending" | "live" | "finished" | "bye";
 
 export type BracketSlot = {
@@ -95,6 +109,7 @@ export type MatchResultOverlay = {
   scoreB: number | null;
   winner: "A" | "B" | null;
   rubbers?: RubberScore[];
+  games?: GameScore[];
   court?: number | null;
   version?: number;
   updatedAt?: string;
@@ -110,6 +125,7 @@ export type HydratedMatch = BaseMatchDef & {
   winner: "A" | "B" | null;
   winnerSlot: BracketSlot | null;
   rubbers?: RubberScore[];
+  games?: GameScore[];
   teamWinsA?: number;
   teamWinsB?: number;
   teamSummary?: string;

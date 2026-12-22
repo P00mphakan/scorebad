@@ -1,9 +1,11 @@
 import {
+  DEFAULT_GAMES,
   DEFAULT_RUBBERS,
   ORG_NAMES,
   type BaseMatchDef,
   type BracketSlot,
   type CategoryId,
+  type GameScore,
   type HydratedMatch,
   type MatchResultOverlay,
   type RubberScore,
@@ -42,6 +44,40 @@ export function getOrgFullName(org: string): string {
 
 export function cloneDefaultRubbers(): RubberScore[] {
   return DEFAULT_RUBBERS.map((r) => ({ ...r }));
+}
+
+export function cloneDefaultGames(): GameScore[] {
+  return DEFAULT_GAMES.map((g) => ({ ...g }));
+}
+
+export function summarizeMatchGames(games: GameScore[]): {
+  winsA: number;
+  winsB: number;
+  winner: "A" | "B" | null;
+  status: "pending" | "live" | "finished";
+} {
+  let winsA = 0;
+  let winsB = 0;
+  let hasAnyScore = false;
+
+  for (const g of games) {
+    if (g.scoreA !== null || g.scoreB !== null) hasAnyScore = true;
+    if (g.status === "finished" && g.winner) {
+      if (g.winner === "A") winsA++;
+      else if (g.winner === "B") winsB++;
+    }
+  }
+
+  if (winsA >= 2) {
+    return { winsA, winsB, winner: "A", status: "finished" };
+  }
+  if (winsB >= 2) {
+    return { winsA, winsB, winner: "B", status: "finished" };
+  }
+  if (hasAnyScore || winsA > 0 || winsB > 0) {
+    return { winsA, winsB, winner: null, status: "live" };
+  }
+  return { winsA: 0, winsB: 0, winner: null, status: "pending" };
 }
 
 export function summarizeTeamRubbers(
@@ -185,10 +221,19 @@ export function hydrateMatches(
       m.updatedAt = ov?.updatedAt;
       m.updatedBy = ov?.updatedBy;
     } else if (ov) {
-      m.status = ov.status;
-      m.scoreA = ov.scoreA;
-      m.scoreB = ov.scoreB;
-      m.winner = ov.winner;
+      m.games = ov.games && ov.games.length === 3 ? ov.games : undefined;
+      if (m.games) {
+        const agg = summarizeMatchGames(m.games);
+        m.scoreA = agg.winsA;
+        m.scoreB = agg.winsB;
+        m.winner = ov.winner ?? agg.winner;
+        m.status = ov.status === "finished" || agg.status === "finished" ? "finished" : agg.status;
+      } else {
+        m.status = ov.status;
+        m.scoreA = ov.scoreA;
+        m.scoreB = ov.scoreB;
+        m.winner = ov.winner;
+      }
       if (m.winner === "A") m.winnerSlot = m.teamA;
       if (m.winner === "B") m.winnerSlot = m.teamB;
       m.court = ov.court ?? null;

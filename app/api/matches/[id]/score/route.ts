@@ -1,7 +1,12 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
-import { BASE_MATCH_MAP, hydrateMatches, summarizeTeamRubbers } from "@/lib/data";
+import {
+  BASE_MATCH_MAP,
+  hydrateMatches,
+  summarizeMatchGames,
+  summarizeTeamRubbers,
+} from "@/lib/data";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { verifySameOrigin } from "@/lib/security";
 import {
@@ -11,7 +16,7 @@ import {
   readOverlaysAsync,
   writeOverlayAsync,
 } from "@/lib/store";
-import type { RubberScore } from "@/lib/types";
+import type { GameScore, RubberScore } from "@/lib/types";
 
 export async function POST(
   req: Request,
@@ -46,6 +51,7 @@ export async function POST(
     scoreA?: number | null;
     scoreB?: number | null;
     rubbers?: RubberScore[];
+    games?: GameScore[];
     court?: number | null;
     expectedVersion?: number;
     force?: boolean;
@@ -250,7 +256,126 @@ export async function POST(
     });
   }
 
-  // Individual doubles category (0-30 strict)
+  // Individual doubles category with per-game scores (best of 3 games, 0-30 points per game)
+  if (Array.isArray(body.games) && body.games.length === 3) {
+    for (const g of body.games) {
+      if (
+        (typeof g.scoreA === "number" && (g.scoreA < 0 || g.scoreA > 30)) ||
+        (typeof g.scoreB === "number" && (g.scoreB < 0 || g.scoreB > 30))
+      ) {
+        return NextResponse.json(
+          { error: "คะแนนแต่ละเกมต้องอยู่ระหว่าง 0 ถึง 30 เท่านั้น" },
+          { status: 400 }
+        );
+      }
+    }
+
+    const sanitizedGames: GameScore[] = body.games.map((g, idx) => {
+      const gameNum = (idx + 1) as 1 | 2 | 3;
+      const gA =
+        typeof g.scoreA === "number" && Number.isFinite(g.scoreA) && g.scoreA >= 0
+          ? Math.floor(g.scoreA)
+          : null;
+      const gB =
+        typeof g.scoreB === "number" && Number.isFinite(g.scoreB) && g.scoreB >= 0
+          ? Math.floor(g.scoreB)
+          : null;
+      let gWinner: "A" | "B" | null = null;
+      let gStatus: "pending" | "finished" = "pending";
+      if (g.status === "finished" && gA !== null && gB !== null && gA !== gB) {
+        gStatus = "finished";
+        gWinner = gA > gB ? "A" : "B";
+      } else if (g.winner === "A" || g.winner === "B") {
+        gStatus = "finished";
+        gWinner = g.winner;
+      }
+      return { game: gameNum, scoreA: gA, scoreB: gB, winner: gWinner, status: gStatus };
+    });
+
+    const agg = summarizeMatchGames(sanitizedGames);
+    const finalStatus: "pending" | "live" | "finished" =
+      agg.status === "finished"
+        ? "finished"
+        : body.status === "live"
+        ? "live"
+        : agg.status;
+    const finalWinner = agg.winner;
+
+    if (
+      base.nextMatchId &&
+      prev?.winner &&
+      finalWinner &&
+      prev.winner !== finalWinner
+    ) {
+      const downstream = overlays[base.nextMatchId];
+      if (
+        downstream &&
+        (downstream.status === "live" || downstream.status === "finished") &&
+        !body.force
+      ) {
+        return NextResponse.json(
+          {
+            error: `รอบถัดไป (${base.nextMatchId}) เริ่มแข่งหรือจบแล้ว การเปลี่ยนผู้ชนะจะกระทบสายแข่งขัน`,
+            impactWarning: true,
+            affectedMatchId: base.nextMatchId,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    const nextOverlays = await writeOverlayAsync(matchId, {
+      status: finalStatus,
+      scoreA: agg.winsA,
+      scoreB: agg.winsB,
+      winner: finalWinner,
+      games: sanitizedGames,
+      court: targetCourt,
+      version: nextVersion,
+      updatedAt: now,
+      updatedBy: user.username,
+    });
+
+    const gameNote = sanitizedGames
+      .filter((g) => g.scoreA !== null && g.scoreB !== null)
+      .map((g) => `G${g.game}: ${g.scoreA}-${g.scoreB}`)
+      .join(", ");
+
+    await appendScoreEvent({
+      id: crypto.randomUUID(),
+      matchId,
+      action: finalStatus === "finished" ? "finish" : "set_score",
+      prevScoreA: prev?.scoreA ?? null,
+      prevScoreB: prev?.scoreB ?? null,
+      nextScoreA: agg.winsA,
+      nextScoreB: agg.winsB,
+      version: nextVersion,
+      actor: user.username,
+      timestamp: now,
+      note: gameNote ? `ผลเกม ${agg.winsA}-${agg.winsB} (${gameNote})` : undefined,
+    });
+
+    const hydratedAll = hydrateMatches(nextOverlays);
+    const updatedMatch = hydratedAll.find((m) => m.id === matchId);
+
+    publishRealtimeEvent({
+      type: finalStatus === "finished" ? "match_finished" : "match_updated",
+      tournamentId: "cmu-badminton-2569",
+      matchId,
+      court: targetCourt,
+      version: nextVersion,
+      timestamp: now,
+      payload: { match: updatedMatch },
+    });
+
+    return NextResponse.json({
+      version: nextVersion,
+      updatedMatch,
+      matches: hydratedAll,
+    });
+  }
+
+  // Fallback legacy single-pair score (0-30 strict)
   if (
     (typeof body.scoreA === "number" && (body.scoreA < 0 || body.scoreA > 30)) ||
     (typeof body.scoreB === "number" && (body.scoreB < 0 || body.scoreB > 30))

@@ -41,11 +41,13 @@ import BracketTree, {
 import { ORG_LOGOS } from "@/lib/logos";
 import {
   CATEGORIES,
+  DEFAULT_GAMES,
   DEFAULT_RUBBERS,
   ORG_NAMES,
   type BracketSlot,
   type CategoryId,
   type CourtConfig,
+  type GameScore,
   type HydratedMatch,
   type RubberScore,
   type SessionUser,
@@ -157,8 +159,7 @@ export default function BtmsDashboard({
   // Scorer modal state
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [draftRubbers, setDraftRubbers] = useState<RubberScore[]>([]);
-  const [draftScoreA, setDraftScoreA] = useState<string>("");
-  const [draftScoreB, setDraftScoreB] = useState<string>("");
+  const [draftGames, setDraftGames] = useState<GameScore[]>([]);
   const [draftCourt, setDraftCourt] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -493,10 +494,62 @@ export default function BtmsDashboard({
           : DEFAULT_RUBBERS.map((r) => ({ ...r }));
       setDraftRubbers(base);
     } else {
-      setDraftScoreA(m.scoreA !== null ? String(m.scoreA) : "");
-      setDraftScoreB(m.scoreB !== null ? String(m.scoreB) : "");
+      const baseGames =
+        m.games && m.games.length === 3
+          ? m.games.map((g) => ({ ...g }))
+          : DEFAULT_GAMES.map((g) => ({ ...g }));
+      setDraftGames(baseGames);
     }
   }
+
+  function updateDraftGame(idx: number, patch: Partial<GameScore>, immediate = false) {
+    setDraftGames((old) => {
+      const nextArr = old.map((g, i) => {
+        if (i !== idx) return g;
+        const next = { ...g, ...patch };
+        if (next.status === "finished" && next.scoreA !== null && next.scoreB !== null) {
+          next.winner =
+            next.scoreA > next.scoreB ? "A" : next.scoreB > next.scoreA ? "B" : null;
+        } else if (next.status === "pending") {
+          next.winner = null;
+        }
+        return next;
+      });
+      pushLiveUpdate({ games: nextArr, immediate });
+      return nextArr;
+    });
+  }
+
+  const draftGamesSummary = useMemo(() => {
+    if (!selectedMatch || selectedMatch.category === "TEAM") return null;
+    let wA = 0;
+    let wB = 0;
+    for (const g of draftGames) {
+      if (g.status === "finished" && g.winner) {
+        if (g.winner === "A") wA++;
+        else if (g.winner === "B") wB++;
+      }
+    }
+    const nA = selectedMatch.teamA?.name ?? "คู่ 1";
+    const nB = selectedMatch.teamB?.name ?? "คู่ 2";
+    const hasGames = draftGames.some((g) => g.scoreA !== null || g.scoreB !== null);
+    if (!hasGames && selectedMatch.scoreA !== null && selectedMatch.scoreB !== null) {
+      wA = selectedMatch.scoreA;
+      wB = selectedMatch.scoreB;
+    }
+    if (wA >= 2) {
+      return { wA, wB, done: true, text: `${nA} ชนะ ${wA} - ${wB} เกม` };
+    }
+    if (wB >= 2) {
+      return { wA, wB, done: true, text: `${nB} ชนะ ${wB} - ${wA} เกม` };
+    }
+    return {
+      wA,
+      wB,
+      done: false,
+      text: `ผลเกมรวม: ${wA} - ${wB} (ชนะ 2 ใน 3 เกม)`,
+    };
+  }, [draftGames, selectedMatch]);
 
   function updateDraftRubber(idx: number, patch: Partial<RubberScore>) {
     setDraftRubbers((old) => {
@@ -563,6 +616,7 @@ export default function BtmsDashboard({
     scoreA?: number | null;
     scoreB?: number | null;
     rubbers?: RubberScore[];
+    games?: GameScore[];
     court?: number | null;
     immediate?: boolean;
   }) {
@@ -587,6 +641,8 @@ export default function BtmsDashboard({
               expectedVersion: liveVersionRef.current,
               ...(params.rubbers
                 ? { rubbers: params.rubbers }
+                : params.games
+                ? { games: params.games }
                 : { scoreA: params.scoreA, scoreB: params.scoreB }),
             }),
           }
@@ -634,6 +690,7 @@ export default function BtmsDashboard({
     scoreA?: number | null;
     scoreB?: number | null;
     rubbers?: RubberScore[];
+    games?: GameScore[];
     force?: boolean;
     keepOpen?: boolean;
   }) {
@@ -653,16 +710,21 @@ export default function BtmsDashboard({
         prev.map((m) => {
           if (m.id !== selectedMatch.id) return m;
           const nextStatus = restPayload.status ?? m.status;
-          const nextScoreA =
+          let nextScoreA =
             restPayload.scoreA !== undefined ? restPayload.scoreA : m.scoreA;
-          const nextScoreB =
+          let nextScoreB =
             restPayload.scoreB !== undefined ? restPayload.scoreB : m.scoreB;
+          if (restPayload.games) {
+            nextScoreA = restPayload.games.filter((g) => g.status === "finished" && g.winner === "A").length;
+            nextScoreB = restPayload.games.filter((g) => g.status === "finished" && g.winner === "B").length;
+          }
           return {
             ...m,
             status: nextStatus,
             scoreA: nextScoreA,
             scoreB: nextScoreB,
             rubbers: restPayload.rubbers ?? m.rubbers,
+            games: restPayload.games ?? m.games,
             court: draftCourt,
             updatedAt: new Date().toISOString(),
           };
@@ -757,8 +819,11 @@ export default function BtmsDashboard({
           if (updated.category === "TEAM" && updated.rubbers) {
             setDraftRubbers(updated.rubbers.map((r) => ({ ...r })));
           } else {
-            setDraftScoreA(updated.scoreA !== null ? String(updated.scoreA) : "");
-            setDraftScoreB(updated.scoreB !== null ? String(updated.scoreB) : "");
+            setDraftGames(
+              updated.games && updated.games.length === 3
+                ? updated.games.map((g) => ({ ...g }))
+                : DEFAULT_GAMES.map((g) => ({ ...g }))
+            );
           }
         }
       }
@@ -1441,7 +1506,8 @@ export default function BtmsDashboard({
                     {recordedMatches.map((m) => (
                       <div
                         key={m.id}
-                        className="rounded-2xl border border-slate-200 p-4 hover:border-purple-300"
+                        onClick={() => openScorer(m)}
+                        className="cursor-pointer rounded-2xl border border-slate-200 p-4 transition hover:border-purple-300 hover:bg-purple-50/20"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
@@ -1975,8 +2041,7 @@ export default function BtmsDashboard({
                               pushLiveUpdate({ rubbers: draftRubbers, court: c.number, immediate: true });
                             } else {
                               pushLiveUpdate({
-                                scoreA: draftScoreA === "" ? 0 : Number(draftScoreA),
-                                scoreB: draftScoreB === "" ? 0 : Number(draftScoreB),
+                                games: draftGames,
                                 court: c.number,
                                 immediate: true,
                               });
@@ -2272,98 +2337,268 @@ export default function BtmsDashboard({
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-3">
-                      {(["A", "B"] as const).map((side) => {
-                        const slot =
-                          side === "A" ? selectedMatch.teamA : selectedMatch.teamB;
-                        const val = side === "A" ? draftScoreA : draftScoreB;
-                        const setter =
-                          side === "A" ? setDraftScoreA : setDraftScoreB;
-                        return (
-                          <div
-                            key={side}
-                            className="rounded-2xl border border-slate-200 p-4 text-center"
-                          >
-                            <div className="mb-2 flex items-center justify-center gap-2">
-                              <OrgLogo
-                                org={slot?.org ?? "-"}
-                                logos={orgLogos}
-                                size="md"
-                              />
-                              {slot?.org && slot.org !== "-" && (
-                                <span className="rounded-lg bg-purple-50 px-2.5 py-1 text-xs font-black tracking-wide text-purple-800 ring-1 ring-purple-200">
-                                  {orgShorts[slot.org] || slot.org}
+                    {/* Top Matchup + Overall Game Score (ผลเกม A-B) */}
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 text-center">
+                      <div className="flex flex-col items-center">
+                        <div className="mb-1.5 flex items-center justify-center gap-1.5">
+                          <OrgLogo
+                            org={selectedMatch.teamA?.org ?? "-"}
+                            logos={orgLogos}
+                            size="md"
+                          />
+                          {selectedMatch.teamA?.org && selectedMatch.teamA.org !== "-" && (
+                            <span className="rounded-lg bg-purple-50 px-2 py-0.5 text-[11px] font-black text-purple-800 ring-1 ring-purple-200">
+                              {orgShorts[selectedMatch.teamA.org] || selectedMatch.teamA.org}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-bold leading-snug text-slate-800">
+                          {slotDisplayName(selectedMatch.teamA)}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col items-center px-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          ผลเกม
+                        </span>
+                        <div
+                          className={`mt-1 rounded-2xl px-4 py-2 text-2xl font-black tabular-nums shadow-sm sm:text-3xl ${
+                            draftGamesSummary?.done
+                              ? "bg-emerald-600 text-white"
+                              : "bg-purple-700 text-white"
+                          }`}
+                        >
+                          {draftGamesSummary?.wA ?? selectedMatch.scoreA ?? 0} -{" "}
+                          {draftGamesSummary?.wB ?? selectedMatch.scoreB ?? 0}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-center">
+                        <div className="mb-1.5 flex items-center justify-center gap-1.5">
+                          <OrgLogo
+                            org={selectedMatch.teamB?.org ?? "-"}
+                            logos={orgLogos}
+                            size="md"
+                          />
+                          {selectedMatch.teamB?.org && selectedMatch.teamB.org !== "-" && (
+                            <span className="rounded-lg bg-purple-50 px-2 py-0.5 text-[11px] font-black text-purple-800 ring-1 ring-purple-200">
+                              {orgShorts[selectedMatch.teamB.org] || selectedMatch.teamB.org}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-bold leading-snug text-slate-800">
+                          {slotDisplayName(selectedMatch.teamB)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Per-Game Score Breakdown (เกมที่ 1, 2, 3) */}
+                    <div className="space-y-2.5">
+                      <p className="text-xs font-black text-slate-700">
+                        คะแนนแต่ละเกม (A - B)
+                      </p>
+                      {(() => {
+                        const visibleGames = canScore
+                          ? draftGames
+                          : draftGames.filter(
+                              (g) => g.scoreA !== null || g.scoreB !== null
+                            );
+                        if (!canScore && visibleGames.length === 0) {
+                          return (
+                            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                              ยังไม่มีรายละเอียดคะแนนรายเกม
+                            </div>
+                          );
+                        }
+                        return visibleGames.map((g) => {
+                          const idx = g.game - 1;
+                          return (
+                            <div
+                              key={g.game}
+                              className="rounded-2xl border border-slate-200 bg-white p-3.5"
+                            >
+                              <div className="mb-2.5 flex items-center justify-between gap-2">
+                                <span className="text-xs font-black text-slate-800">
+                                  เกมที่ {g.game}
                                 </span>
+                                {g.status === "finished" && g.winner ? (
+                                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                                    {g.winner === "A"
+                                      ? `${selectedMatch.teamA?.org ?? "A"} ชนะเกม ${g.game}`
+                                      : `${selectedMatch.teamB?.org ?? "B"} ชนะเกม ${g.game}`}
+                                  </span>
+                                ) : (
+                                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-500">
+                                    ยังไม่จบเกม
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-3">
+                                {(["A", "B"] as const).map((side) => {
+                                  const val = side === "A" ? g.scoreA : g.scoreB;
+                                  const slot =
+                                    side === "A"
+                                      ? selectedMatch.teamA
+                                      : selectedMatch.teamB;
+                                  const isWin =
+                                    g.status === "finished" && g.winner === side;
+                                  const isLose =
+                                    g.status === "finished" &&
+                                    g.winner !== null &&
+                                    g.winner !== side;
+                                  return (
+                                    <div
+                                      key={side}
+                                      className={`rounded-xl border p-2.5 text-center ${
+                                        isWin
+                                          ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                                          : isLose
+                                          ? "border-rose-200 bg-rose-50/70 text-rose-700"
+                                          : "border-slate-200 bg-slate-50 text-slate-700"
+                                      }`}
+                                    >
+                                      <p className="mb-1.5 truncate text-[11px] font-bold">
+                                        {slot?.org && slot.org !== "-"
+                                          ? orgShorts[slot.org] || slot.org
+                                          : side === "A"
+                                          ? "คู่ A"
+                                          : "คู่ B"}
+                                      </p>
+                                      {canScore ? (
+                                        <div className="flex items-center justify-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              updateDraftGame(
+                                                idx,
+                                                {
+                                                  [side === "A" ? "scoreA" : "scoreB"]:
+                                                    Math.max(0, (val ?? 0) - 1),
+                                                },
+                                                true
+                                              )
+                                            }
+                                            className="rounded-lg bg-white p-1.5 text-slate-700 ring-1 ring-slate-200"
+                                          >
+                                            <Minus className="h-3.5 w-3.5" />
+                                          </button>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            max={30}
+                                            value={val ?? ""}
+                                            onChange={(e) => {
+                                              const parsed =
+                                                e.target.value === ""
+                                                  ? null
+                                                  : Math.min(
+                                                      30,
+                                                      Math.max(
+                                                        0,
+                                                        Math.floor(Number(e.target.value))
+                                                      )
+                                                    );
+                                              updateDraftGame(idx, {
+                                                [side === "A" ? "scoreA" : "scoreB"]:
+                                                  parsed,
+                                              });
+                                            }}
+                                            placeholder="0"
+                                            className="w-16 rounded-lg border border-slate-200 bg-white py-1 text-center text-lg font-black text-slate-900 tabular-nums"
+                                          />
+                                          <button
+                                            type="button"
+                                            disabled={(val ?? 0) >= 30}
+                                            onClick={() =>
+                                              updateDraftGame(
+                                                idx,
+                                                {
+                                                  [side === "A" ? "scoreA" : "scoreB"]:
+                                                    Math.min(30, (val ?? 0) + 1),
+                                                },
+                                                true
+                                              )
+                                            }
+                                            className="rounded-lg bg-purple-700 p-1.5 text-white disabled:opacity-40"
+                                          >
+                                            <Plus className="h-3.5 w-3.5" />
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <div className="mx-auto w-20 rounded-lg border border-slate-200 bg-white py-1.5 text-center text-2xl font-black text-slate-900 tabular-nums">
+                                          {val ?? 0}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              {canScore && (
+                                <div className="mt-2.5 flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateDraftGame(
+                                        idx,
+                                        {
+                                          status: "finished",
+                                          scoreA: g.scoreA ?? 0,
+                                          scoreB: g.scoreB ?? 0,
+                                          winner:
+                                            (g.scoreA ?? 0) > (g.scoreB ?? 0)
+                                              ? "A"
+                                              : (g.scoreB ?? 0) > (g.scoreA ?? 0)
+                                              ? "B"
+                                              : null,
+                                        },
+                                        true
+                                      )
+                                    }
+                                    disabled={
+                                      g.scoreA === null ||
+                                      g.scoreB === null ||
+                                      g.scoreA === g.scoreB
+                                    }
+                                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+                                  >
+                                    ยืนยันจบเกม {g.game}
+                                  </button>
+                                  {g.status === "finished" && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateDraftGame(
+                                          idx,
+                                          { status: "pending", winner: null },
+                                          true
+                                        )
+                                      }
+                                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600"
+                                    >
+                                      ยกเลิกจบเกม
+                                    </button>
+                                  )}
+                                </div>
                               )}
                             </div>
-                            <p className="min-h-[2.5rem] text-xs font-bold text-slate-800">
-                              {slotDisplayName(slot)}
-                            </p>
-                            {canScore ? (
-                              <>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={30}
-                                  value={val}
-                                  onChange={(e) => {
-                                    if (e.target.value === "") {
-                                      setter("");
-                                      return;
-                                    }
-                                    const clamped = Math.min(30, Math.max(0, Math.floor(Number(e.target.value))));
-                                    setter(String(clamped));
-                                    pushLiveUpdate({
-                                      scoreA: side === "A" ? clamped : draftScoreA === "" ? 0 : Number(draftScoreA),
-                                      scoreB: side === "B" ? clamped : draftScoreB === "" ? 0 : Number(draftScoreB),
-                                    });
-                                  }}
-                                  placeholder="0"
-                                  className="my-3 w-full rounded-xl border border-slate-200 py-2 text-center text-3xl font-black tabular-nums"
-                                />
-                                <div className="flex justify-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const nextVal = Math.max(0, Number(val || 0) - 1);
-                                      setter(String(nextVal));
-                                      pushLiveUpdate({
-                                        scoreA: side === "A" ? nextVal : draftScoreA === "" ? 0 : Number(draftScoreA),
-                                        scoreB: side === "B" ? nextVal : draftScoreB === "" ? 0 : Number(draftScoreB),
-                                        immediate: true,
-                                      });
-                                    }}
-                                    className="rounded-xl bg-slate-100 p-2.5"
-                                  >
-                                    <Minus className="h-4 w-4" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={Number(val || 0) >= 30}
-                                    onClick={() => {
-                                      const nextVal = Math.min(30, Number(val || 0) + 1);
-                                      setter(String(nextVal));
-                                      pushLiveUpdate({
-                                        scoreA: side === "A" ? nextVal : draftScoreA === "" ? 0 : Number(draftScoreA),
-                                        scoreB: side === "B" ? nextVal : draftScoreB === "" ? 0 : Number(draftScoreB),
-                                        immediate: true,
-                                      });
-                                    }}
-                                    className="rounded-xl bg-purple-700 p-2.5 text-white disabled:opacity-40"
-                                  >
-                                    <Plus className="h-4 w-4" />
-                                  </button>
-                                </div>
-                              </>
-                            ) : (
-                              <div className="my-3 w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 text-center text-3xl font-black tabular-nums text-slate-900">
-                                {val === "" ? "0" : val}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                          );
+                        });
+                      })()}
                     </div>
+
+                    {draftGamesSummary && (
+                      <div
+                        className={`rounded-2xl border p-3.5 text-center text-xs font-black ${
+                          draftGamesSummary.done
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                            : "border-purple-200 bg-purple-50 text-purple-900"
+                        }`}
+                      >
+                        {draftGamesSummary.text}
+                      </div>
+                    )}
 
                     {modalError && (
                       <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-700">
@@ -2395,10 +2630,7 @@ export default function BtmsDashboard({
                             saveScore({
                               status: "live",
                               keepOpen: true,
-                              scoreA:
-                                draftScoreA === "" ? 0 : Number(draftScoreA),
-                              scoreB:
-                                draftScoreB === "" ? 0 : Number(draftScoreB),
+                              games: draftGames,
                             })
                           }
                           className={`flex-1 rounded-xl border py-3 text-xs font-bold transition ${
@@ -2423,15 +2655,27 @@ export default function BtmsDashboard({
                         <button
                           type="button"
                           disabled={saving}
-                          onClick={() =>
+                          onClick={() => {
+                            const finalized: GameScore[] = draftGames.map((g) => {
+                              if (
+                                g.scoreA !== null &&
+                                g.scoreB !== null &&
+                                g.scoreA !== g.scoreB
+                              ) {
+                                return {
+                                  ...g,
+                                  status: "finished",
+                                  winner: g.scoreA > g.scoreB ? "A" : "B",
+                                };
+                              }
+                              return g;
+                            });
+                            setDraftGames(finalized);
                             saveScore({
                               status: "finished",
-                              scoreA:
-                                draftScoreA === "" ? null : Number(draftScoreA),
-                              scoreB:
-                                draftScoreB === "" ? null : Number(draftScoreB),
-                            })
-                          }
+                              games: finalized,
+                            });
+                          }}
                           className="flex-1 rounded-xl bg-emerald-700 py-3 text-xs font-bold text-white hover:bg-emerald-800"
                         >
                           ยืนยันจบการแข่งขัน

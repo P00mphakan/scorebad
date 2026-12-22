@@ -270,12 +270,28 @@ export default function DisplayScreen({
                               {m.teamA?.name ?? "รอผู้ชนะ"}
                             </p>
                           </div>
-                          <div
-                            className={`rounded-2xl bg-black/40 px-5 py-3 text-center font-black tabular-nums ${
-                              singleMode ? "text-6xl" : "text-4xl"
-                            }`}
-                          >
-                            {m.scoreA ?? 0} : {m.scoreB ?? 0}
+                          <div className="flex flex-col items-center gap-2">
+                            <div
+                              className={`rounded-2xl bg-black/40 px-5 py-3 text-center font-black tabular-nums ${
+                                singleMode ? "text-6xl" : "text-4xl"
+                              }`}
+                            >
+                              {m.scoreA ?? 0} : {m.scoreB ?? 0}
+                            </div>
+                            {m.games && m.games.some((g) => g.scoreA !== null || g.scoreB !== null) && (
+                              <div className="flex flex-wrap justify-center gap-1.5">
+                                {m.games
+                                  .filter((g) => g.scoreA !== null || g.scoreB !== null)
+                                  .map((g) => (
+                                    <span
+                                      key={g.game}
+                                      className="rounded-lg bg-white/15 px-2.5 py-0.5 text-xs font-bold text-emerald-100 tabular-nums"
+                                    >
+                                      G{g.game}: {g.scoreA ?? 0}-{g.scoreB ?? 0}
+                                    </span>
+                                  ))}
+                              </div>
+                            )}
                           </div>
                           <div className="flex flex-col items-center gap-2 text-center">
                             <OrgLogo
