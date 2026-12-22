@@ -1304,13 +1304,27 @@ export default function BtmsDashboard({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 self-start rounded-2xl border border-white/20 bg-white/10 p-3 backdrop-blur md:self-center">
-                  <div>
-                    <p className="text-sm font-black">{orgDirectory.length} หน่วยงานเข้าร่วม</p>
-                    <p className="text-xs text-purple-100">
-                      {Object.keys(ORG_LOGOS).length - 2} โลโก้ทางการ · 9 ประเภท
-                    </p>
+                <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center md:self-center">
+                  <div className="flex items-center gap-3 rounded-2xl border border-white/20 bg-white/10 p-3 backdrop-blur">
+                    <div>
+                      <p className="text-sm font-black">{orgDirectory.length} หน่วยงานเข้าร่วม</p>
+                      <p className="text-xs text-purple-100">
+                        {Object.keys(ORG_LOGOS).length - 2} โลโก้ทางการ · 9 ประเภท
+                      </p>
+                    </div>
                   </div>
+                  <Link
+                    href="/checkin"
+                    className="flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/40 bg-emerald-500 px-4 py-3 text-white shadow-lg shadow-emerald-950/25 transition hover:bg-emerald-400 active:scale-[0.98]"
+                  >
+                    <UserCheck className="h-5 w-5 shrink-0" />
+                    <div className="text-left leading-tight">
+                      <p className="text-sm font-black">Check-in</p>
+                      <p className="text-[11px] font-semibold text-emerald-50">
+                        รายงานตัวนักกีฬา
+                      </p>
+                    </div>
+                  </Link>
                 </div>
               </div>
             </section>
