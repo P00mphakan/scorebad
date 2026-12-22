@@ -3,6 +3,7 @@ import path from "path";
 import { dbGetJson, dbSetJson } from "./db";
 import type { OrgOverride } from "./orgs";
 import type {
+  CheckinDayGate,
   CheckinDisplayMode,
   CheckinRecord,
   CourtConfig,
@@ -99,6 +100,19 @@ export async function writeCheckin(record: CheckinRecord): Promise<Record<string
   const current = await readCheckins();
   const next = { ...current, [record.key]: record };
   await dbSetJson("checkins", next);
+  return next;
+}
+
+export async function readCheckinGates(): Promise<Record<string, CheckinDayGate>> {
+  return dbGetJson<Record<string, CheckinDayGate>>("checkin-gates", {});
+}
+
+export async function writeCheckinGate(
+  gate: CheckinDayGate
+): Promise<Record<string, CheckinDayGate>> {
+  const current = await readCheckinGates();
+  const next = { ...current, [gate.date]: gate };
+  await dbSetJson("checkin-gates", next);
   return next;
 }
 

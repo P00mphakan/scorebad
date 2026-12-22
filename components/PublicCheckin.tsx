@@ -8,13 +8,16 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock3,
+  Lock,
   Search,
   UserCheck,
 } from "lucide-react";
 import { OrgLogo, formatThaiDate } from "@/components/BracketTree";
+import { evaluateCheckinGate } from "@/lib/checkin-gate";
 import {
   CATEGORIES,
   type CategoryId,
+  type CheckinDayGate,
   type CheckinDisplayMode,
   type CheckinRecord,
   type HydratedMatch,
@@ -49,6 +52,7 @@ export default function PublicCheckin({
   initialCheckins,
   initialKey,
   initialDisplayMode = "day_play",
+  initialGates = {},
   orgNames,
   orgLogos,
 }: {
@@ -56,11 +60,14 @@ export default function PublicCheckin({
   initialCheckins: Record<string, CheckinRecord>;
   initialKey?: string;
   initialDisplayMode?: CheckinDisplayMode;
+  initialGates?: Record<string, CheckinDayGate>;
   orgNames: Record<string, string>;
   orgLogos: Record<string, string>;
 }) {
   const [checkins, setCheckins] = useState<Record<string, CheckinRecord>>(initialCheckins);
   const [displayMode, setDisplayMode] = useState<CheckinDisplayMode>(initialDisplayMode);
+  const [gates, setGates] = useState<Record<string, CheckinDayGate>>(initialGates);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [catFilter, setCatFilter] = useState<CategoryId | "ALL">("ALL");
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string>(initialKey ?? "");
@@ -212,7 +219,19 @@ export default function PublicCheckin({
     [entries, allEntries, selectedKey]
   );
 
-  // Realtime sync so if someone else checks in or admin changes display mode, status updates live
+  const activeGateDate = activeDayPlayDate || todayStr;
+  const gateEval = useMemo(
+    () => evaluateCheckinGate(activeGateDate, gates, new Date(nowTick)),
+    [activeGateDate, gates, nowTick]
+  );
+
+  // Refresh clock every 15s so scheduled auto-open unlocks the page automatically!
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Realtime sync so if someone else checks in or admin toggles Power Switch / schedule, status updates live
   useEffect(() => {
     const es = new EventSource("/api/realtime");
     es.onmessage = async (ev) => {
@@ -224,9 +243,12 @@ export default function PublicCheckin({
             const data = (await res.json()) as {
               checkins: Record<string, CheckinRecord>;
               checkinDisplayMode?: CheckinDisplayMode;
+              checkinGates?: Record<string, CheckinDayGate>;
             };
             setCheckins(data.checkins);
             if (data.checkinDisplayMode) setDisplayMode(data.checkinDisplayMode);
+            if (data.checkinGates) setGates(data.checkinGates);
+            setNowTick(Date.now());
           }
         }
       } catch {
@@ -247,7 +269,7 @@ export default function PublicCheckin({
   }, [entries, catFilter, query, orgNames]);
 
   async function handleCheckin() {
-    if (!selectedEntry) return;
+    if (!selectedEntry || !gateEval.isOpen) return;
     setFeedback(null);
     setBusy(true);
     try {
@@ -257,6 +279,7 @@ export default function PublicCheckin({
         body: JSON.stringify({
           ...selectedEntry,
           reporterName,
+          date: activeGateDate,
         }),
       });
       const data = (await res.json()) as { record?: CheckinRecord; error?: string };
@@ -317,6 +340,29 @@ export default function PublicCheckin({
           </Link>
         </div>
 
+        {/* Check-in Gate Status Banner */}
+        <div
+          className={`mb-4 flex items-center gap-3 rounded-2xl border px-4 py-3 text-xs font-bold shadow-sm ${
+            gateEval.isOpen
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+          }`}
+        >
+          {gateEval.isOpen ? (
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+          ) : (
+            <Lock className="h-5 w-5 shrink-0 text-amber-600" />
+          )}
+          <div>
+            <p className="font-black">
+              {gateEval.isOpen ? "เปิดรับเช็กอินแล้ว" : "ยังไม่เปิดให้เช็กอิน"}
+            </p>
+            <p className="mt-0.5 text-[11px] font-semibold opacity-90">
+              {gateEval.reason}
+            </p>
+          </div>
+        </div>
+
         {/* Selected Entry Check-in Card */}
         {selectedEntry && (
           <section className="mb-5 rounded-3xl border border-purple-200 bg-white p-5 shadow-xl">
@@ -358,6 +404,24 @@ export default function PublicCheckin({
                 <p className="mt-0.5 text-emerald-800">
                   ผู้ลงชื่อ: {checkins[selectedEntry.key].checkedInByName}
                 </p>
+              </div>
+            ) : !gateEval.isOpen ? (
+              <div className="space-y-3">
+                <div className="rounded-2xl border border-slate-200 bg-slate-100 p-4 text-xs text-slate-600">
+                  <div className="flex items-center gap-2 font-black text-slate-700">
+                    <Lock className="h-4 w-4 text-slate-500" />
+                    ยังไม่เปิดให้กดเช็กอินในขณะนี้
+                  </div>
+                  <p className="mt-1">{gateEval.reason}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled
+                  className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-slate-200 py-3 text-sm font-black text-slate-400"
+                >
+                  <Lock className="h-4 w-4" />
+                  ปิดรับเช็กอินชั่วคราว
+                </button>
               </div>
             ) : (
               <div className="space-y-3">
@@ -450,19 +514,27 @@ export default function PublicCheckin({
                 <button
                   key={entry.key}
                   type="button"
+                  disabled={!gateEval.isOpen && !done}
                   onClick={() => {
+                    if (!gateEval.isOpen && !done) return;
                     setSelectedKey(entry.key);
                     setFeedback(null);
                   }}
                   className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition ${
-                    isSelected
+                    !gateEval.isOpen && !done
+                      ? "cursor-not-allowed border-slate-200 bg-slate-100/90 opacity-65"
+                      : isSelected
                       ? "border-purple-500 bg-purple-50"
                       : "border-slate-200 bg-slate-50/70 hover:border-purple-300 hover:bg-white"
                   }`}
                 >
                   <OrgLogo org={entry.org} logos={orgLogos} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-black text-slate-900">
+                    <p
+                      className={`truncate text-xs font-black ${
+                        !gateEval.isOpen && !done ? "text-slate-500" : "text-slate-900"
+                      }`}
+                    >
                       {entry.entryName}
                     </p>
                     <p className="text-[10px] font-semibold text-slate-500">
@@ -475,8 +547,12 @@ export default function PublicCheckin({
                     <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-bold text-emerald-800">
                       มาแล้ว
                     </span>
+                  ) : !gateEval.isOpen ? (
+                    <span className="shrink-0 rounded-full bg-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-500">
+                      ยังไม่เปิด
+                    </span>
                   ) : (
-                    <span className="shrink-0 rounded-full bg-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-600">
+                    <span className="shrink-0 rounded-full bg-purple-100 px-2.5 py-1 text-[10px] font-bold text-purple-800">
                       ลงชื่อ
                     </span>
                   )}

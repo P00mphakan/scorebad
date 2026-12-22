@@ -12,6 +12,7 @@ import {
   Copy,
   ExternalLink,
   History,
+  Power,
   QrCode,
   Search,
   Settings2,
@@ -20,12 +21,15 @@ import {
   XCircle,
 } from "lucide-react";
 import { OrgLogo, formatThaiDate } from "@/components/BracketTree";
+import { evaluateCheckinGate } from "@/lib/checkin-gate";
 import { ORG_LOGOS } from "@/lib/logos";
 import {
   CATEGORIES,
   ORG_NAMES,
   type CategoryId,
+  type CheckinDayGate,
   type CheckinDisplayMode,
+  type CheckinGateMode,
   type CheckinRecord,
   type HydratedMatch,
   type RubberType,
@@ -61,14 +65,21 @@ export default function CheckinAdmin({
   matches,
   initialCheckins,
   initialDisplayMode = "day_play",
+  initialGates = {},
 }: {
   user: SessionUser;
   matches: HydratedMatch[];
   initialCheckins: Record<string, CheckinRecord>;
   initialDisplayMode?: CheckinDisplayMode;
+  initialGates?: Record<string, CheckinDayGate>;
 }) {
   const [checkins, setCheckins] = useState<Record<string, CheckinRecord>>(initialCheckins);
   const [displayMode, setDisplayMode] = useState<CheckinDisplayMode>(initialDisplayMode);
+  const [gates, setGates] = useState<Record<string, CheckinDayGate>>(initialGates);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [gateBusy, setGateBusy] = useState(false);
+  const [scheduleOpenAt, setScheduleOpenAt] = useState("17:00");
+  const [scheduleCloseAt, setScheduleCloseAt] = useState("");
   const [catFilter, setCatFilter] = useState<CategoryId | "ALL">("ALL");
   const [orgFilter, setOrgFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "checked_in" | "pending">("ALL");
@@ -251,9 +262,11 @@ export default function CheckinAdmin({
           const data = (await res.json()) as {
             checkins: Record<string, CheckinRecord>;
             checkinDisplayMode?: CheckinDisplayMode;
+            checkinGates?: Record<string, CheckinDayGate>;
           };
           setCheckins(data.checkins);
           if (data.checkinDisplayMode) setDisplayMode(data.checkinDisplayMode);
+          if (data.checkinGates) setGates(data.checkinGates);
         }
       } catch {
         // ignore transient error
@@ -347,6 +360,69 @@ export default function CheckinAdmin({
     }
   }
 
+  const activeGateDate = selectedDate || todayStr;
+  const activeGate = gates[activeGateDate];
+  const activeGateEval = useMemo(
+    () => evaluateCheckinGate(activeGateDate, gates, new Date(nowTick)),
+    [activeGateDate, gates, nowTick]
+  );
+
+  // Sync schedule time inputs when switching selected date
+  useEffect(() => {
+    const g = gates[activeGateDate];
+    setScheduleOpenAt(g?.openAt || "17:00");
+    setScheduleCloseAt(g?.closeAt || "");
+  }, [activeGateDate, gates]);
+
+  // Refresh clock every 15s so auto-scheduled open/close updates live
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+
+  async function saveDayGate(mode: CheckinGateMode, openAt?: string, closeAt?: string) {
+    if (!activeGateDate) return;
+    setGateBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/checkin/gate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: activeGateDate,
+          mode,
+          openAt: mode === "scheduled" ? openAt : activeGate?.openAt,
+          closeAt: mode === "scheduled" ? closeAt : activeGate?.closeAt,
+        }),
+      });
+      const data = (await res.json()) as {
+        gates?: Record<string, CheckinDayGate>;
+        error?: string;
+      };
+      if (!res.ok) {
+        setMessage({ type: "error", text: data.error ?? "อัปเดตสถานะเปิด/ปิด Check-in ไม่สำเร็จ" });
+        return;
+      }
+      if (data.gates) setGates(data.gates);
+      setNowTick(Date.now());
+      setMessage({
+        type: "ok",
+        text:
+          mode === "open"
+            ? `เปิดระบบ Check-in สำหรับวันที่ ${formatThaiDate(activeGateDate)} เรียบร้อยแล้ว`
+            : mode === "closed"
+            ? `ปิดระบบ Check-in สำหรับวันที่ ${formatThaiDate(activeGateDate)} เรียบร้อยแล้ว`
+            : `ตั้งเวลาเปิด Check-in อัตโนมัติวันที่ ${formatThaiDate(activeGateDate)} (${openAt}${
+                closeAt ? `–${closeAt}` : ""
+              } น.) เรียบร้อยแล้ว`,
+      });
+    } catch {
+      setMessage({ type: "error", text: "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้" });
+    } finally {
+      setGateBusy(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-[#f4f7fc] text-slate-900">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-8">
@@ -430,17 +506,24 @@ export default function CheckinAdmin({
               {tournamentDates.map((d) => {
                 const isToday = d === todayStr;
                 const active = d === selectedDate;
+                const dayEval = evaluateCheckinGate(d, gates, new Date(nowTick));
+                const dotColor = dayEval.isOpen
+                  ? "bg-emerald-400"
+                  : dayEval.mode === "scheduled"
+                  ? "bg-amber-400"
+                  : "bg-slate-300";
                 return (
                   <button
                     key={d}
                     type="button"
                     onClick={() => setSelectedDate(d)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                       active
                         ? "bg-purple-700 text-white shadow-sm"
                         : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-purple-50 hover:text-purple-800"
                     }`}
                   >
+                    <span className={`h-2 w-2 rounded-full ${dotColor}`} />
                     {formatThaiDate(d)}
                     {isToday ? " · วันนี้" : ""}
                   </button>
@@ -448,6 +531,82 @@ export default function CheckinAdmin({
               })}
             </div>
           )}
+
+          {/* Per-Day Check-in Power Switch & Auto-Schedule Controls */}
+          <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={gateBusy}
+                onClick={() => saveDayGate(activeGateEval.isOpen ? "closed" : "open")}
+                className={`inline-flex items-center gap-2.5 rounded-2xl px-4 py-2.5 text-xs font-black shadow-sm transition disabled:opacity-60 ${
+                  activeGateEval.isOpen
+                    ? "bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-600/20"
+                    : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                }`}
+              >
+                <span
+                  className={`grid h-6 w-6 place-items-center rounded-full ${
+                    activeGateEval.isOpen ? "bg-white/20 text-white" : "bg-white text-slate-500"
+                  }`}
+                >
+                  <Power className="h-3.5 w-3.5" />
+                </span>
+                <span>
+                  {activeGateEval.isOpen ? "Check-in: เปิดอยู่ (กดเพื่อปิด)" : "Check-in: ปิดอยู่ (กดเพื่อเปิด)"}
+                </span>
+              </button>
+
+              <div className="text-xs">
+                <p
+                  className={`font-black ${
+                    activeGateEval.isOpen
+                      ? "text-emerald-700"
+                      : activeGateEval.mode === "scheduled"
+                      ? "text-amber-700"
+                      : "text-slate-600"
+                  }`}
+                >
+                  สถานะวันที่ {formatThaiDate(activeGateDate)}: {activeGateEval.reason}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  ค่าเริ่มต้นทุกวันคือปิด Check-in · มีผลทันทีกับหน้า /checkin ของผู้เล่น
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+              <Clock3 className="h-4 w-4 shrink-0 text-purple-700" />
+              <span className="font-bold text-slate-700">ตั้งเวลาเปิดอัตโนมัติ:</span>
+              <input
+                type="time"
+                value={scheduleOpenAt}
+                onChange={(e) => setScheduleOpenAt(e.target.value)}
+                aria-label="เวลาเปิด Check-in อัตโนมัติ"
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800 outline-none focus:border-purple-500"
+              />
+              <span className="text-slate-400">ถึง</span>
+              <input
+                type="time"
+                value={scheduleCloseAt}
+                onChange={(e) => setScheduleCloseAt(e.target.value)}
+                aria-label="เวลาปิด Check-in อัตโนมัติ (ไม่บังคับ)"
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800 outline-none focus:border-purple-500"
+              />
+              <button
+                type="button"
+                disabled={gateBusy || !scheduleOpenAt}
+                onClick={() => saveDayGate("scheduled", scheduleOpenAt, scheduleCloseAt)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
+                  activeGate?.mode === "scheduled"
+                    ? "bg-amber-600 text-white hover:bg-amber-700"
+                    : "bg-purple-700 text-white hover:bg-purple-800"
+                }`}
+              >
+                {activeGate?.mode === "scheduled" ? "อัปเดตเวลาอัตโนมัติ" : "บันทึกตั้งเวลา"}
+              </button>
+            </div>
+          </div>
         </section>
 
         {/* Metrics */}

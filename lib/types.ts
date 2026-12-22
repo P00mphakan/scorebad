@@ -86,6 +86,17 @@ export type CourtConfig = {
 
 export type CheckinDisplayMode = "day_play" | "all";
 
+export type CheckinGateMode = "closed" | "open" | "scheduled";
+
+export type CheckinDayGate = {
+  date: string; // e.g. "22/12/2569"
+  mode: CheckinGateMode; // default "closed"
+  openAt?: string; // "HH:MM" (Asia/Bangkok)
+  closeAt?: string; // optional "HH:MM" (Asia/Bangkok)
+  updatedAt?: string;
+  updatedBy?: string;
+};
+
 export type TournamentRecord = {
   id: string;
   name: string;

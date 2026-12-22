@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
+import { evaluateCheckinGate, getBangkokNowParts } from "@/lib/checkin-gate";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { checkRateLimit, verifySameOrigin } from "@/lib/security";
-import { getActiveCheckinDisplayMode, readCheckins, writeCheckin } from "@/lib/store";
+import {
+  getActiveCheckinDisplayMode,
+  readCheckinGates,
+  readCheckins,
+  writeCheckin,
+} from "@/lib/store";
 import type { CategoryId, CheckinRecord, RubberType } from "@/lib/types";
 
 /**
@@ -13,9 +19,10 @@ export async function GET(req: Request) {
   if (limited) return limited;
   const { searchParams } = new URL(req.url);
   const key = searchParams.get("key");
-  const [checkins, checkinDisplayMode] = await Promise.all([
+  const [checkins, checkinDisplayMode, checkinGates] = await Promise.all([
     readCheckins(),
     getActiveCheckinDisplayMode(),
+    readCheckinGates(),
   ]);
   if (key) {
     const rec = checkins[key];
@@ -24,13 +31,14 @@ export async function GET(req: Request) {
         ? { key: rec.key, status: rec.status, checkedInAt: rec.checkedInAt }
         : null,
       checkinDisplayMode,
+      checkinGates,
     });
   }
   const sanitized: Record<string, { key: string; status: string; checkedInAt: string }> = {};
   for (const [k, v] of Object.entries(checkins)) {
     sanitized[k] = { key: v.key, status: v.status, checkedInAt: v.checkedInAt };
   }
-  return NextResponse.json({ checkins: sanitized, checkinDisplayMode });
+  return NextResponse.json({ checkins: sanitized, checkinDisplayMode, checkinGates });
 }
 
 export async function POST(req: Request) {
@@ -45,7 +53,19 @@ export async function POST(req: Request) {
     org?: string;
     rubber?: RubberType;
     reporterName?: string;
+    date?: string;
   };
+
+  // Enforce per-day Check-in Power Switch / Auto-Schedule Gate (Default: CLOSED)
+  const targetDate = (body.date ?? "").trim() || getBangkokNowParts().thaiDateStr;
+  const gates = await readCheckinGates();
+  const gateStatus = evaluateCheckinGate(targetDate, gates);
+  if (!gateStatus.isOpen) {
+    return NextResponse.json(
+      { error: gateStatus.reason, gateClosed: true },
+      { status: 403 }
+    );
+  }
 
   if (!body.key || !body.category || !body.entryName || !body.org) {
     return NextResponse.json(

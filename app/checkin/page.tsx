@@ -3,6 +3,7 @@ import { hydrateMatches } from "@/lib/data";
 import { mergeOrgMaps } from "@/lib/orgs";
 import {
   getActiveCheckinDisplayMode,
+  readCheckinGates,
   readCheckins,
   readOrgOverrides,
   readOverlaysAsync,
@@ -15,13 +16,15 @@ export default async function PublicCheckinPage({
 }: {
   searchParams: Promise<{ key?: string }>;
 }) {
-  const [{ key }, overlays, checkins, orgOverrides, checkinDisplayMode] = await Promise.all([
-    searchParams,
-    readOverlaysAsync(),
-    readCheckins(),
-    readOrgOverrides(),
-    getActiveCheckinDisplayMode(),
-  ]);
+  const [{ key }, overlays, checkins, orgOverrides, checkinDisplayMode, checkinGates] =
+    await Promise.all([
+      searchParams,
+      readOverlaysAsync(),
+      readCheckins(),
+      readOrgOverrides(),
+      getActiveCheckinDisplayMode(),
+      readCheckinGates(),
+    ]);
   const matches = hydrateMatches(overlays);
   const { names, logos } = mergeOrgMaps(orgOverrides);
 
@@ -31,6 +34,7 @@ export default async function PublicCheckinPage({
       initialCheckins={checkins}
       initialKey={key}
       initialDisplayMode={checkinDisplayMode}
+      initialGates={checkinGates}
       orgNames={names}
       orgLogos={logos}
     />

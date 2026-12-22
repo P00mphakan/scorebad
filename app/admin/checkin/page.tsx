@@ -3,7 +3,12 @@ import { Lock } from "lucide-react";
 import CheckinAdmin from "@/components/CheckinAdmin";
 import { getServerSession } from "@/lib/auth";
 import { hydrateMatches } from "@/lib/data";
-import { getActiveCheckinDisplayMode, readCheckins, readOverlaysAsync } from "@/lib/store";
+import {
+  getActiveCheckinDisplayMode,
+  readCheckinGates,
+  readCheckins,
+  readOverlaysAsync,
+} from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -41,11 +46,13 @@ export default async function CheckinPage() {
     );
   }
 
-  const [overlays, initialCheckins, initialCheckinDisplayMode] = await Promise.all([
-    readOverlaysAsync(),
-    readCheckins(),
-    getActiveCheckinDisplayMode(),
-  ]);
+  const [overlays, initialCheckins, initialCheckinDisplayMode, initialGates] =
+    await Promise.all([
+      readOverlaysAsync(),
+      readCheckins(),
+      getActiveCheckinDisplayMode(),
+      readCheckinGates(),
+    ]);
   const matches = hydrateMatches(overlays);
 
   return (
@@ -54,6 +61,7 @@ export default async function CheckinPage() {
       matches={matches}
       initialCheckins={initialCheckins}
       initialDisplayMode={initialCheckinDisplayMode}
+      initialGates={initialGates}
     />
   );
 }
