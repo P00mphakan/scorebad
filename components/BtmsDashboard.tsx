@@ -1430,9 +1430,11 @@ export default function BtmsDashboard({
 
                 <BracketTree
                   matches={currentCategoryMatches}
+                  allMatches={matches}
                   isTeam={currentCatMeta.isTeam}
                   logos={orgLogos}
                   onSelectMatch={openScorer}
+                  onChangeCategory={setCategory}
                 />
               </section>
             )}

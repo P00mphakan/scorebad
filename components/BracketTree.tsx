@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronUp, Medal, Search, X } from "lucide-react";
-import type { BracketSlot, HydratedMatch } from "@/lib/types";
+import type { BracketSlot, CategoryId, HydratedMatch } from "@/lib/types";
 
 export function OrgLogo({
   org,
@@ -104,36 +104,47 @@ const BASE_GAP = 8;
 
 function BracketTree({
   matches,
+  allMatches,
   isTeam,
   logos,
   onSelectMatch,
+  onChangeCategory,
 }: {
   matches: HydratedMatch[];
+  allMatches?: HydratedMatch[];
   isTeam: boolean;
   logos: Record<string, string>;
   onSelectMatch: (m: HydratedMatch) => void;
+  onChangeCategory?: (cat: CategoryId) => void;
 }) {
   const [halfFilter, setHalfFilter] = useState<"ALL" | "TOP" | "BOTTOM">("ALL");
   const [startRoundIdx, setStartRoundIdx] = useState<number>(0);
   const [compactStack, setCompactStack] = useState<boolean>(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const matchCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const switchingFromSearchRef = useRef(false);
   const [activeRoundIdx, setActiveRoundIdx] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchCursor, setSearchCursor] = useState(0);
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
 
-  // Reset round filter & search when switching category
+  const currentCategory = matches[0]?.category;
+
+  // Reset round filter when switching category manually (preserve search when jumping via search)
   const firstMatchId = matches[0]?.id ?? "";
   useEffect(() => {
     setStartRoundIdx(0);
     setHalfFilter("ALL");
     setActiveRoundIdx(0);
-    setSearchQuery("");
-    setSearchCursor(0);
-    setPendingScrollId(null);
-    if (scrollRef.current) scrollRef.current.scrollTo({ left: 0 });
+    if (switchingFromSearchRef.current) {
+      switchingFromSearchRef.current = false;
+    } else {
+      setSearchQuery("");
+      setSearchCursor(0);
+      setPendingScrollId(null);
+      if (scrollRef.current) scrollRef.current.scrollTo({ left: 0 });
+    }
   }, [firstMatchId]);
 
   useEffect(() => {
@@ -236,10 +247,11 @@ function BracketTree({
 
   const showChampion = halfFilter === "ALL" || !supportsHalf;
 
-  // Search matches by #Match No, Match ID, player name, or org code
+  // Search matches across ALL categories by Match ID, #Match No, player name, or org code
   const matchedMatches = useMemo(() => {
     const raw = searchQuery.trim().toLowerCase();
     if (!raw) return [];
+    const pool = allMatches && allMatches.length > 0 ? allMatches : matches;
     const exactNumMatch = raw.match(/^#?(\d+)$/);
     const exactNum = exactNumMatch ? Number(exactNumMatch[1]) : null;
     const isHashExact = raw.startsWith("#") && exactNum !== null;
@@ -247,7 +259,11 @@ function BracketTree({
     const exact: HydratedMatch[] = [];
     const partial: HydratedMatch[] = [];
 
-    for (const m of matches) {
+    for (const m of pool) {
+      if (m.id.toLowerCase() === raw) {
+        exact.push(m);
+        continue;
+      }
       if (exactNum !== null && m.matchNumber === exactNum) {
         exact.push(m);
         continue;
@@ -255,11 +271,14 @@ function BracketTree({
       if (isHashExact) continue;
       const hay = [
         m.id,
+        m.category,
         `#${m.matchNumber}`,
         m.teamA?.name ?? "",
         m.teamA?.org ?? "",
         m.teamB?.name ?? "",
         m.teamB?.org ?? "",
+        m.schedule?.date ?? "",
+        m.schedule?.code ?? "",
       ]
         .join(" ")
         .toLowerCase();
@@ -268,10 +287,18 @@ function BracketTree({
       }
     }
 
-    exact.sort((a, b) => a.matchNumber - b.matchNumber);
-    partial.sort((a, b) => a.matchNumber - b.matchNumber);
-    return [...exact, ...partial];
-  }, [matches, searchQuery]);
+    // Prioritize current category matches first, then other categories
+    const sortMatches = (arr: HydratedMatch[]) =>
+      arr.sort((a, b) => {
+        const aCur = a.category === currentCategory ? 0 : 1;
+        const bCur = b.category === currentCategory ? 0 : 1;
+        if (aCur !== bCur) return aCur - bCur;
+        if (a.category !== b.category) return a.category.localeCompare(b.category);
+        return a.matchNumber - b.matchNumber;
+      });
+
+    return [...sortMatches(exact), ...sortMatches(partial)];
+  }, [allMatches, matches, searchQuery, currentCategory]);
 
   const matchedIdSet = useMemo(
     () => new Set(matchedMatches.map((m) => m.id)),
@@ -285,6 +312,12 @@ function BracketTree({
 
   const focusMatchCard = useCallback(
     (target: HydratedMatch) => {
+      if (target.category !== currentCategory && onChangeCategory) {
+        switchingFromSearchRef.current = true;
+        setPendingScrollId(target.id);
+        onChangeCategory(target.category);
+        return;
+      }
       const targetRoundPos = rounds.findIndex((r) =>
         r.items.some((item) => item.id === target.id)
       );
@@ -308,7 +341,7 @@ function BracketTree({
         setPendingScrollId(target.id);
       }
     },
-    [rounds, startRoundIdx, halfFilter]
+    [rounds, startRoundIdx, halfFilter, currentCategory, onChangeCategory]
   );
 
   // Auto-jump to first match when search query changes
@@ -320,15 +353,15 @@ function BracketTree({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery]);
 
-  // Complete pending scroll after filters reset and card renders
+  // Complete pending scroll after category/filters switch and target card mounts
   useEffect(() => {
     if (!pendingScrollId) return;
     const raf = requestAnimationFrame(() => {
       const el = matchCardRefs.current[pendingScrollId];
       if (el) {
         el.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+        setPendingScrollId(null);
       }
-      setPendingScrollId(null);
     });
     return () => cancelAnimationFrame(raf);
   }, [pendingScrollId, visibleRounds]);
@@ -402,9 +435,9 @@ function BracketTree({
                   setSearchQuery("");
                 }
               }}
-              placeholder="ค้นหา #Match No หรือชื่อนักกีฬา..."
-              aria-label="ค้นหา #Match No หรือชื่อนักกีฬา"
-              className="h-7 w-52 rounded-lg border border-slate-200 bg-white pl-8 pr-7 text-xs font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:w-64 focus:border-purple-500 focus:ring-2 focus:ring-purple-100 sm:w-56"
+              placeholder="ค้นหาทุกประเภท (Match No, ชื่อ, หน่วยงาน)..."
+              aria-label="ค้นหาทุกประเภท เช่น MD#20, ชื่อนักกีฬา หรือหน่วยงาน"
+              className="h-7 w-60 rounded-lg border border-slate-200 bg-white pl-8 pr-7 text-xs font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:w-72 focus:border-purple-500 focus:ring-2 focus:ring-purple-100 sm:w-64"
             />
             {searchQuery && (
               <button
@@ -421,6 +454,11 @@ function BracketTree({
             <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold">
               {matchedMatches.length > 0 ? (
                 <>
+                  {activeSearchMatch && (
+                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-black text-purple-800">
+                      {activeSearchMatch.id}
+                    </span>
+                  )}
                   <span className="px-1 text-purple-700 tabular-nums">
                     {(searchCursor % matchedMatches.length) + 1}/{matchedMatches.length}
                   </span>
