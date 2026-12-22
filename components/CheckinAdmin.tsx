@@ -340,6 +340,23 @@ export default function CheckinAdmin({
         // ignore transient error
       }
     };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const onFocus = () => refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel("cmu-badminton-live");
+      bc.onmessage = (ev) => {
+        if (ev.data?.type === "checkin_updated") refresh();
+      };
+    } catch {
+      // ignore
+    }
+
     const es = new EventSource("/api/realtime");
     es.onmessage = (ev) => {
       try {
@@ -349,11 +366,14 @@ export default function CheckinAdmin({
         // ignore
       }
     };
-    // Serverless-safe live polling fallback every 5 seconds
+    // Lightweight 15s serverless-safe fallback poll (SSE + BroadcastChannel handle instant sync)
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") refresh();
-    }, 5000);
+    }, 15_000);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      bc?.close();
       es.close();
       clearInterval(timer);
     };
@@ -512,6 +532,13 @@ export default function CheckinAdmin({
       }
       if (data.gates) setGates(data.gates);
       setNowTick(Date.now());
+      try {
+        const bc = new BroadcastChannel("cmu-badminton-live");
+        bc.postMessage({ type: "checkin_updated", gateDate: activeGateDate, timestamp: Date.now() });
+        bc.close();
+      } catch {
+        // ignore
+      }
       setMessage({
         type: "ok",
         text:

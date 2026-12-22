@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock3,
   Lock,
+  RefreshCw,
   Search,
   UserCheck,
 } from "lucide-react";
@@ -85,6 +86,7 @@ export default function PublicCheckin({
   const [selectedKey, setSelectedKey] = useState<string>(initialKey ?? "");
   const [reporterName, setReporterName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "error"; text: string } | null>(null);
   const [receipt, setReceipt] = useState<{
     entryName: string;
@@ -243,44 +245,63 @@ export default function PublicCheckin({
     return () => clearInterval(t);
   }, []);
 
-  // Realtime sync + 5s serverless-safe polling fallback so /checkin and /admin/checkin always match
-  useEffect(() => {
-    const refresh = async () => {
-      try {
-        const res = await fetch("/api/checkin/public", { cache: "no-store" });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            checkins: Record<string, CheckinRecord>;
-            checkinDisplayMode?: CheckinDisplayMode;
-            checkinGates?: Record<string, CheckinDayGate>;
-          };
-          setCheckins(data.checkins);
-          if (data.checkinDisplayMode) setDisplayMode(data.checkinDisplayMode);
-          if (data.checkinGates) setGates(data.checkinGates);
-          setNowTick(Date.now());
-        }
-      } catch {
-        // ignore transient error
+  async function refreshPublicState() {
+    setRefreshing(true);
+    try {
+      const res = await fetch("/api/checkin/public", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          checkins: Record<string, CheckinRecord>;
+          checkinDisplayMode?: CheckinDisplayMode;
+          checkinGates?: Record<string, CheckinDayGate>;
+        };
+        setCheckins(data.checkins);
+        if (data.checkinDisplayMode) setDisplayMode(data.checkinDisplayMode);
+        if (data.checkinGates) setGates(data.checkinGates);
+        setNowTick(Date.now());
       }
+    } catch {
+      // ignore transient error
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  // On-Action + Visibility/Focus + SSE sync (0 background polling requests when idle!)
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshPublicState();
     };
+    const onFocus = () => refreshPublicState();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel("cmu-badminton-live");
+      bc.onmessage = (ev) => {
+        if (ev.data?.type === "checkin_updated") refreshPublicState();
+      };
+    } catch {
+      // ignore
+    }
 
     const es = new EventSource("/api/realtime");
     es.onmessage = async (ev) => {
       try {
         const msg = JSON.parse(ev.data) as { type?: string };
         if (msg.type === "checkin_updated" || msg.type === "tournaments_updated") {
-          await refresh();
+          await refreshPublicState();
         }
       } catch {
         // ignore
       }
     };
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, 5000);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      bc?.close();
       es.close();
-      clearInterval(timer);
     };
   }, []);
 
@@ -308,9 +329,17 @@ export default function PublicCheckin({
           date: activeGateDate,
         }),
       });
-      const data = (await res.json()) as { record?: CheckinRecord; error?: string };
+      const data = (await res.json()) as {
+        record?: CheckinRecord;
+        error?: string;
+        gateClosed?: boolean;
+        duplicate?: boolean;
+      };
       if (!res.ok) {
         setFeedback({ type: "error", text: data.error ?? "รายงานตัวไม่สำเร็จ" });
+        if (data.gateClosed || data.duplicate) {
+          await refreshPublicState();
+        }
         setBusy(false);
         return;
       }
@@ -318,6 +347,13 @@ export default function PublicCheckin({
         const stampedTime = new Date(data.record.checkedInAt).toLocaleString("th-TH");
         const reporterClean = reporterName.trim();
         setCheckins((old) => ({ ...old, [data.record!.key]: data.record! }));
+        try {
+          const bc = new BroadcastChannel("cmu-badminton-live");
+          bc.postMessage({ type: "checkin_updated", key: data.record.key, timestamp: Date.now() });
+          bc.close();
+        } catch {
+          // ignore
+        }
         setFeedback({
           type: "ok",
           text: `เช็กอินเรียบร้อย! ${data.record.entryName} · เวลา ${stampedTime} โดย ${reporterClean}`,
@@ -357,13 +393,25 @@ export default function PublicCheckin({
               <h1 className="text-lg font-black">ลงชื่อรายงานตัวนักกีฬา</h1>
             </div>
           </div>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold hover:bg-white/25"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            หน้าหลัก
-          </Link>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={refreshPublicState}
+              disabled={refreshing}
+              title="อัปเดตสถานะล่าสุด"
+              aria-label="อัปเดตสถานะล่าสุด"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            </button>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold hover:bg-white/25"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              หน้าหลัก
+            </Link>
+          </div>
         </div>
 
         {/* Check-in Gate Status Banner */}
