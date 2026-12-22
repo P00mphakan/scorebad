@@ -14,6 +14,7 @@ import {
   Copy,
   ExternalLink,
   History,
+  Menu,
   Power,
   QrCode,
   Search,
@@ -122,6 +123,8 @@ export default function CheckinAdmin({
   const [statusFilter, setStatusFilter] = useState<"ALL" | "checked_in" | "pending">("ALL");
   const [sortBy, setSortBy] = useState<CheckinSortBy>("date_time");
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileScheduleOpen, setMobileScheduleOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [reporterName, setReporterName] = useState("");
   const [message, setMessage] = useState<{ type: "ok" | "error"; text: string } | null>(null);
@@ -515,25 +518,28 @@ export default function CheckinAdmin({
 
   return (
     <main className="min-h-screen bg-[#f4f7fc] text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-8">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-3 py-2.5 backdrop-blur md:px-8 md:py-3">
+        <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-2 md:gap-3">
+          <div className="flex min-w-0 items-center gap-2.5 md:gap-3">
             <Link
               href="/"
-              className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:bg-slate-100"
+              className="shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:bg-slate-100"
               aria-label="กลับหน้าหลัก"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
-            <div>
-              <p className="text-[11px] font-bold text-purple-700">
+            <div className="min-w-0">
+              <p className="truncate text-[10px] font-bold text-purple-700 md:text-[11px]">
                 ADMIN ONLY · CMU Badminton
               </p>
-              <h1 className="text-lg font-black">ระบบรายงานตัวนักกีฬา (Check-in)</h1>
+              <h1 className="truncate text-sm font-black md:text-lg">
+                ระบบรายงานตัวนักกีฬา (Check-in)
+              </h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          {/* Desktop Action Buttons */}
+          <div className="hidden flex-wrap items-center gap-2 text-xs md:flex">
             <button
               type="button"
               onClick={copyPublicCheckinLink}
@@ -560,175 +566,352 @@ export default function CheckinAdmin({
               ผู้รับรายงานตัว: {user.displayName}
             </span>
           </div>
+
+          {/* Mobile Hamburger Menu (Top-Right) */}
+          <div className="relative md:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="เปิดเมนูเพิ่มเติม"
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                mobileMenuOpen
+                  ? "border-purple-300 bg-purple-50 text-purple-700"
+                  : "border-slate-200 bg-slate-50 text-slate-700"
+              }`}
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+            {mobileMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-30 bg-slate-950/20"
+                  onClick={() => setMobileMenuOpen(false)}
+                />
+                <div className="absolute right-0 top-11 z-40 w-64 space-y-1.5 rounded-2xl border border-slate-200 bg-white p-2.5 text-xs shadow-2xl">
+                  <div className="rounded-xl bg-emerald-50 px-3 py-2 font-bold text-emerald-800">
+                    ผู้รับรายงานตัว: {user.displayName}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      copyPublicCheckinLink();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl bg-emerald-700 px-3 py-2.5 font-bold text-white"
+                  >
+                    <Copy className="h-3.5 w-3.5 shrink-0" />
+                    {copiedLink ? "คัดลอกลิงก์แล้ว!" : "คัดลอกลิงก์ลงชื่อ (/checkin)"}
+                  </button>
+                  <Link
+                    href="/checkin"
+                    target="_blank"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex w-full items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 font-bold text-emerald-800"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    เปิดหน้าลงชื่อสาธารณะ
+                  </Link>
+                  <Link
+                    href="/admin/users"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-bold text-slate-700"
+                  >
+                    จัดการผู้ใช้/สิทธิ์
+                  </Link>
+                  <Link
+                    href="/admin/manage"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-bold text-slate-700"
+                  >
+                    <Settings2 className="h-3.5 w-3.5 shrink-0" />
+                    เปลี่ยนโหมด (Manage Tournament)
+                  </Link>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1500px] space-y-5 p-4 md:p-8">
+      <div className="mx-auto max-w-[1500px] space-y-3 p-3 md:space-y-5 md:p-8">
         {/* Display Mode & Day Play Date Bar */}
-        <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-50 px-3 py-1 text-xs font-bold text-purple-800 ring-1 ring-purple-200">
-                <CalendarDays className="h-3.5 w-3.5" />
-                {displayMode === "day_play"
-                  ? "โหมดแสดงผล: เฉพาะวันที่แข่ง (Follow Day Play)"
-                  : "โหมดแสดงผล: แสดงทั้งหมด (All)"}
-              </span>
-              {displayMode === "day_play" && selectedDate && (
-                <span className="text-xs font-bold text-slate-600">
-                  วันที่เลือก: {formatThaiDate(selectedDate)}
-                  {selectedDate === todayStr ? " (วันนี้)" : ""}
+        <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:rounded-3xl md:p-4">
+          {/* Mobile Compact Row: Date Dropdown + Power Switch + Schedule Toggle */}
+          <div className="space-y-2 md:hidden">
+            <div className="flex items-center gap-2">
+              {displayMode === "day_play" && tournamentDates.length > 0 ? (
+                <select
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  aria-label="เลือกวันแข่งขัน"
+                  className="h-9 min-w-0 flex-1 appearance-none rounded-xl border border-purple-200 bg-purple-50/70 px-3 text-xs font-black text-purple-900 outline-none focus:border-purple-500"
+                >
+                  {tournamentDates.map((d) => {
+                    const dayEval = evaluateCheckinGate(d, gates, new Date(nowTick));
+                    const icon = dayEval.isOpen
+                      ? "🟢"
+                      : dayEval.mode === "scheduled"
+                      ? "🟡"
+                      : "⚪";
+                    return (
+                      <option key={d} value={d}>
+                        {icon} {formatThaiDate(d)}
+                        {d === todayStr ? " (วันนี้)" : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              ) : (
+                <span className="inline-flex h-9 flex-1 items-center gap-1.5 rounded-xl bg-purple-50 px-3 text-xs font-bold text-purple-800">
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  แสดงทั้งหมด (All)
                 </span>
               )}
-            </div>
-            <Link
-              href="/admin/manage"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
-            >
-              <Settings2 className="h-3.5 w-3.5" />
-              เปลี่ยนโหมดที่ Manage Tournament
-            </Link>
-          </div>
 
-          {displayMode === "day_play" && tournamentDates.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
-              <span className="mr-1 text-xs font-bold text-slate-500">เลือกวันแข่ง:</span>
-              {tournamentDates.map((d) => {
-                const isToday = d === todayStr;
-                const active = d === selectedDate;
-                const dayEval = evaluateCheckinGate(d, gates, new Date(nowTick));
-                const dotColor = dayEval.isOpen
-                  ? "bg-emerald-400"
-                  : dayEval.mode === "scheduled"
-                  ? "bg-amber-400"
-                  : "bg-slate-300";
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setSelectedDate(d)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                      active
-                        ? "bg-purple-700 text-white shadow-sm"
-                        : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-purple-50 hover:text-purple-800"
-                    }`}
-                  >
-                    <span className={`h-2 w-2 rounded-full ${dotColor}`} />
-                    {formatThaiDate(d)}
-                    {isToday ? " · วันนี้" : ""}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Per-Day Check-in Power Switch & Auto-Schedule Controls */}
-          <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 disabled={gateBusy}
                 onClick={() => saveDayGate(activeGateEval.isOpen ? "closed" : "open")}
-                className={`inline-flex items-center gap-2.5 rounded-2xl px-4 py-2.5 text-xs font-black shadow-sm transition disabled:opacity-60 ${
+                className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-black shadow-sm transition disabled:opacity-60 ${
                   activeGateEval.isOpen
-                    ? "bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-600/20"
-                    : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-200 text-slate-700"
                 }`}
               >
-                <span
-                  className={`grid h-6 w-6 place-items-center rounded-full ${
-                    activeGateEval.isOpen ? "bg-white/20 text-white" : "bg-white text-slate-500"
-                  }`}
-                >
-                  <Power className="h-3.5 w-3.5" />
-                </span>
-                <span>
-                  {activeGateEval.isOpen ? "Check-in: เปิดอยู่ (กดเพื่อปิด)" : "Check-in: ปิดอยู่ (กดเพื่อเปิด)"}
-                </span>
+                <Power className="h-3.5 w-3.5" />
+                {activeGateEval.isOpen ? "เปิดอยู่" : "ปิดอยู่"}
               </button>
 
-              <div className="text-xs">
-                <p
-                  className={`font-black ${
-                    activeGateEval.isOpen
-                      ? "text-emerald-700"
-                      : activeGateEval.mode === "scheduled"
-                      ? "text-amber-700"
-                      : "text-slate-600"
-                  }`}
-                >
-                  สถานะวันที่ {formatThaiDate(activeGateDate)}: {activeGateEval.reason}
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  ค่าเริ่มต้นทุกวันคือปิด Check-in · มีผลทันทีกับหน้า /checkin ของผู้เล่น
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-              <Clock3 className="h-4 w-4 shrink-0 text-purple-700" />
-              <span className="font-bold text-slate-700">ตั้งเวลาเปิดอัตโนมัติ:</span>
-              <input
-                type="time"
-                value={scheduleOpenAt}
-                onChange={(e) => setScheduleOpenAt(e.target.value)}
-                aria-label="เวลาเปิด Check-in อัตโนมัติ"
-                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800 outline-none focus:border-purple-500"
-              />
-              <span className="text-slate-400">ถึง</span>
-              <input
-                type="time"
-                value={scheduleCloseAt}
-                onChange={(e) => setScheduleCloseAt(e.target.value)}
-                aria-label="เวลาปิด Check-in อัตโนมัติ (ไม่บังคับ)"
-                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800 outline-none focus:border-purple-500"
-              />
               <button
                 type="button"
-                disabled={gateBusy || !scheduleOpenAt}
-                onClick={() => saveDayGate("scheduled", scheduleOpenAt, scheduleCloseAt)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
-                  activeGate?.mode === "scheduled"
-                    ? "bg-amber-600 text-white hover:bg-amber-700"
-                    : "bg-purple-700 text-white hover:bg-purple-800"
+                onClick={() => setMobileScheduleOpen((v) => !v)}
+                aria-label="ตั้งเวลาเปิดอัตโนมัติ"
+                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
+                  mobileScheduleOpen || activeGate?.mode === "scheduled"
+                    ? "border-amber-300 bg-amber-50 text-amber-700"
+                    : "border-slate-200 bg-slate-50 text-slate-600"
                 }`}
               >
-                {activeGate?.mode === "scheduled" ? "อัปเดตเวลาอัตโนมัติ" : "บันทึกตั้งเวลา"}
+                <Clock3 className="h-4 w-4" />
               </button>
+            </div>
+
+            <p
+              className={`truncate text-[11px] font-bold ${
+                activeGateEval.isOpen
+                  ? "text-emerald-700"
+                  : activeGateEval.mode === "scheduled"
+                  ? "text-amber-700"
+                  : "text-slate-500"
+              }`}
+            >
+              {activeGateEval.reason}
+            </p>
+
+            {mobileScheduleOpen && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs">
+                <span className="font-bold text-slate-700">ตั้งเวลาเปิด:</span>
+                <input
+                  type="time"
+                  value={scheduleOpenAt}
+                  onChange={(e) => setScheduleOpenAt(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                />
+                <span className="text-slate-400">ถึง</span>
+                <input
+                  type="time"
+                  value={scheduleCloseAt}
+                  onChange={(e) => setScheduleCloseAt(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                />
+                <button
+                  type="button"
+                  disabled={gateBusy || !scheduleOpenAt}
+                  onClick={() => {
+                    saveDayGate("scheduled", scheduleOpenAt, scheduleCloseAt);
+                    setMobileScheduleOpen(false);
+                  }}
+                  className="rounded-lg bg-purple-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  บันทึก
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Full Header + Date Pills + Power Switch */}
+          <div className="hidden md:block">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-50 px-3 py-1 text-xs font-bold text-purple-800 ring-1 ring-purple-200">
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  {displayMode === "day_play"
+                    ? "โหมดแสดงผล: เฉพาะวันที่แข่ง (Follow Day Play)"
+                    : "โหมดแสดงผล: แสดงทั้งหมด (All)"}
+                </span>
+                {displayMode === "day_play" && selectedDate && (
+                  <span className="text-xs font-bold text-slate-600">
+                    วันที่เลือก: {formatThaiDate(selectedDate)}
+                    {selectedDate === todayStr ? " (วันนี้)" : ""}
+                  </span>
+                )}
+              </div>
+              <Link
+                href="/admin/manage"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                เปลี่ยนโหมดที่ Manage Tournament
+              </Link>
+            </div>
+
+            {displayMode === "day_play" && tournamentDates.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
+                <span className="mr-1 text-xs font-bold text-slate-500">เลือกวันแข่ง:</span>
+                {tournamentDates.map((d) => {
+                  const isToday = d === todayStr;
+                  const active = d === selectedDate;
+                  const dayEval = evaluateCheckinGate(d, gates, new Date(nowTick));
+                  const dotColor = dayEval.isOpen
+                    ? "bg-emerald-400"
+                    : dayEval.mode === "scheduled"
+                    ? "bg-amber-400"
+                    : "bg-slate-300";
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setSelectedDate(d)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? "bg-purple-700 text-white shadow-sm"
+                          : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-purple-50 hover:text-purple-800"
+                      }`}
+                    >
+                      <span className={`h-2 w-2 rounded-full ${dotColor}`} />
+                      {formatThaiDate(d)}
+                      {isToday ? " · วันนี้" : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Per-Day Check-in Power Switch & Auto-Schedule Controls (Desktop) */}
+            <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={gateBusy}
+                  onClick={() => saveDayGate(activeGateEval.isOpen ? "closed" : "open")}
+                  className={`inline-flex items-center gap-2.5 rounded-2xl px-4 py-2.5 text-xs font-black shadow-sm transition disabled:opacity-60 ${
+                    activeGateEval.isOpen
+                      ? "bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-600/20"
+                      : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                  }`}
+                >
+                  <span
+                    className={`grid h-6 w-6 place-items-center rounded-full ${
+                      activeGateEval.isOpen ? "bg-white/20 text-white" : "bg-white text-slate-500"
+                    }`}
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                  </span>
+                  <span>
+                    {activeGateEval.isOpen ? "Check-in: เปิดอยู่ (กดเพื่อปิด)" : "Check-in: ปิดอยู่ (กดเพื่อเปิด)"}
+                  </span>
+                </button>
+
+                <div className="text-xs">
+                  <p
+                    className={`font-black ${
+                      activeGateEval.isOpen
+                        ? "text-emerald-700"
+                        : activeGateEval.mode === "scheduled"
+                        ? "text-amber-700"
+                        : "text-slate-600"
+                    }`}
+                  >
+                    สถานะวันที่ {formatThaiDate(activeGateDate)}: {activeGateEval.reason}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    ค่าเริ่มต้นทุกวันคือปิด Check-in · มีผลทันทีกับหน้า /checkin ของผู้เล่น
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                <Clock3 className="h-4 w-4 shrink-0 text-purple-700" />
+                <span className="font-bold text-slate-700">ตั้งเวลาเปิดอัตโนมัติ:</span>
+                <input
+                  type="time"
+                  value={scheduleOpenAt}
+                  onChange={(e) => setScheduleOpenAt(e.target.value)}
+                  aria-label="เวลาเปิด Check-in อัตโนมัติ"
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800 outline-none focus:border-purple-500"
+                />
+                <span className="text-slate-400">ถึง</span>
+                <input
+                  type="time"
+                  value={scheduleCloseAt}
+                  onChange={(e) => setScheduleCloseAt(e.target.value)}
+                  aria-label="เวลาปิด Check-in อัตโนมัติ (ไม่บังคับ)"
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800 outline-none focus:border-purple-500"
+                />
+                <button
+                  type="button"
+                  disabled={gateBusy || !scheduleOpenAt}
+                  onClick={() => saveDayGate("scheduled", scheduleOpenAt, scheduleCloseAt)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
+                    activeGate?.mode === "scheduled"
+                      ? "bg-amber-600 text-white hover:bg-amber-700"
+                      : "bg-purple-700 text-white hover:bg-purple-800"
+                  }`}
+                >
+                  {activeGate?.mode === "scheduled" ? "อัปเดตเวลาอัตโนมัติ" : "บันทึกตั้งเวลา"}
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* Metrics */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold text-slate-500">
-              {displayMode === "day_play" && selectedDate
-                ? `รายการแข่งวันที่ ${formatThaiDate(selectedDate)}`
-                : "รายการทั้งหมด (รวมทีม 3 คู่)"}
+        {/* Metrics — 3 Columns in 1 Row on both Mobile & Desktop */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:p-5">
+            <p className="truncate text-[11px] font-semibold text-slate-500 md:text-xs">
+              <span className="md:hidden">ทั้งหมด</span>
+              <span className="hidden md:inline">
+                {displayMode === "day_play" && selectedDate
+                  ? `รายการแข่งวันที่ ${formatThaiDate(selectedDate)}`
+                  : "รายการทั้งหมด (รวมทีม 3 คู่)"}
+              </span>
             </p>
-            <p className="mt-1 text-3xl font-black tabular-nums text-slate-900">
+            <p className="mt-0.5 text-2xl font-black tabular-nums text-slate-900 md:mt-1 md:text-3xl">
               {summary.total}
             </p>
           </div>
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
-            <p className="text-xs font-semibold text-emerald-700">รายงานตัวแล้ว</p>
-            <p className="mt-1 text-3xl font-black tabular-nums text-emerald-800">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 shadow-sm md:p-5">
+            <p className="truncate text-[11px] font-semibold text-emerald-700 md:text-xs">
+              รายงานตัวแล้ว
+            </p>
+            <p className="mt-0.5 text-2xl font-black tabular-nums text-emerald-800 md:mt-1 md:text-3xl">
               {summary.checked}
             </p>
           </div>
-          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
-            <p className="text-xs font-semibold text-rose-700">ยังไม่รายงานตัว</p>
-            <p className="mt-1 text-3xl font-black tabular-nums text-rose-800">
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 shadow-sm md:p-5">
+            <p className="truncate text-[11px] font-semibold text-rose-700 md:text-xs">
+              ยังไม่มา
+            </p>
+            <p className="mt-0.5 text-2xl font-black tabular-nums text-rose-800 md:mt-1 md:text-3xl">
               {summary.pending}
             </p>
           </div>
         </div>
 
         {/* Reporter Name & Search Filters */}
-        <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-          <div className="grid gap-3 md:grid-cols-4">
-            <div className="md:col-span-2">
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm md:space-y-4 md:rounded-3xl md:p-5">
+          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4 md:gap-3">
+            <div className="col-span-2">
               <label className="mb-1 block text-xs font-bold text-slate-700">
                 ชื่อผู้มารายงานตัว (จะถูกบันทึกพร้อม Stamp Time)
               </label>
