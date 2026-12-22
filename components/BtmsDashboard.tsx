@@ -1478,7 +1478,7 @@ export default function BtmsDashboard({
                       className={`flex gap-1.5 ${
                         isCategorySticky
                           ? "max-w-full flex-nowrap overflow-x-auto pb-0.5"
-                          : "flex-wrap"
+                          : "max-w-full flex-nowrap overflow-x-auto pb-0.5 md:flex-wrap md:overflow-visible"
                       }`}
                     >
                       {CATEGORIES.map((c) => {

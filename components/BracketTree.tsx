@@ -121,6 +121,7 @@ function BracketTree({
   const [compactStack, setCompactStack] = useState<boolean>(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const matchCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const switchingFromSearchRef = useRef(false);
   const [activeRoundIdx, setActiveRoundIdx] = useState(0);
@@ -343,13 +344,9 @@ function BracketTree({
     [rounds, startRoundIdx, currentCategory, onChangeCategory]
   );
 
-  // Auto-jump to first match when search query changes
+  // Reset cursor when search query changes without stealing vertical scroll while typing on mobile
   useEffect(() => {
     setSearchCursor(0);
-    if (matchedMatches.length > 0) {
-      focusMatchCard(matchedMatches[0]);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery]);
 
   // Complete pending scroll after category/filters switch and target card mounts
@@ -367,17 +364,26 @@ function BracketTree({
 
   function stepSearchResult(delta: number) {
     if (matchedMatches.length === 0) return;
+    searchInputRef.current?.blur();
     const nextIdx =
       (searchCursor + delta + matchedMatches.length) % matchedMatches.length;
     setSearchCursor(nextIdx);
     focusMatchCard(matchedMatches[nextIdx]);
   }
 
+  function jumpToCurrentSearchResult() {
+    if (matchedMatches.length === 0) return;
+    searchInputRef.current?.blur();
+    const idx = searchCursor % matchedMatches.length;
+    focusMatchCard(matchedMatches[idx]);
+  }
+
   return (
     <div className="space-y-3">
-      {/* Round Zoom / Compact View Bar (shrinks vertical height cleanly to fit one screen!) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Round Zoom / Compact View Bar */}
+      <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:p-2.5">
+        {/* Desktop-only start-round selector (mobile uses the single horizontal round strip below) */}
+        <div className="hidden flex-wrap items-center gap-1.5 md:flex">
           <span className="px-1 text-xs font-bold text-slate-500">เริ่มจากรอบ:</span>
           {rounds.slice(0, Math.max(1, rounds.length)).map((r, idx) => {
             if (r.items.length === 1 && rounds.length > 2) return null;
@@ -416,84 +422,106 @@ function BracketTree({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Quick Search #Match No or Player Name */}
-          <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  if (e.shiftKey) stepSearchResult(-1);
-                  else stepSearchResult(1);
-                } else if (e.key === "Escape") {
-                  setSearchQuery("");
-                }
-              }}
-              placeholder="ค้นหาทุกประเภท (Match No, ชื่อ, หน่วยงาน)..."
-              aria-label="ค้นหาทุกประเภท เช่น MD#20, ชื่อนักกีฬา หรือหน่วยงาน"
-              className="h-7 w-60 rounded-lg border border-slate-200 bg-white pl-8 pr-7 text-xs font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:w-72 focus:border-purple-500 focus:ring-2 focus:ring-purple-100 sm:w-64"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="ล้างคำค้นหา"
-                className="absolute right-1.5 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+        <div className="flex w-full flex-col gap-1.5 md:w-auto md:flex-row md:flex-wrap md:items-center">
+          <div className="flex w-full items-center gap-1.5 md:w-auto">
+            {/* Quick Search #Match No, Player Name, or Org (16px on mobile prevents iOS Safari auto-zoom!) */}
+            <div className="relative flex min-w-0 flex-1 items-center md:flex-none">
+              <Search className="pointer-events-none absolute left-2.5 h-4 w-4 text-slate-400 md:h-3.5 md:w-3.5" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (e.shiftKey) stepSearchResult(-1);
+                    else jumpToCurrentSearchResult();
+                  } else if (e.key === "Escape") {
+                    setSearchQuery("");
+                    searchInputRef.current?.blur();
+                  }
+                }}
+                placeholder="ค้นหาทุกประเภท (Match, ชื่อ, คณะ)..."
+                aria-label="ค้นหาทุกประเภท เช่น MD#20, ชื่อนักกีฬา หรือหน่วยงาน"
+                className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-8 text-[16px] font-medium text-slate-800 outline-none transition placeholder:text-xs placeholder:text-slate-400 focus:border-purple-500 focus:ring-2 focus:ring-purple-100 md:h-7 md:w-64 md:rounded-lg md:text-xs md:focus:w-72"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="ล้างคำค้นหา"
+                  className="absolute right-2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleCompactStack}
+              className={`shrink-0 rounded-xl px-2.5 py-2 text-[11px] font-bold transition md:rounded-lg md:py-1 md:text-xs ${
+                compactStack
+                  ? "bg-emerald-700 text-white shadow-sm"
+                  : "border border-slate-200 bg-white text-slate-700 hover:bg-emerald-50"
+              }`}
+            >
+              {compactStack ? "เรียงชิด ✓" : "เรียงชิด"}
+            </button>
           </div>
+
           {searchQuery.trim() && (
-            <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold">
+            <div className="flex items-center justify-between gap-1.5 rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-1.5 text-xs font-bold md:rounded-lg md:border-slate-200 md:bg-white md:px-1.5 md:py-0.5 md:text-[11px]">
               {matchedMatches.length > 0 ? (
                 <>
-                  {activeSearchMatch && (
-                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-black text-purple-800">
-                      {activeSearchMatch.id}
+                  <button
+                    type="button"
+                    onClick={jumpToCurrentSearchResult}
+                    className="flex min-w-0 items-center gap-1.5 truncate text-left"
+                  >
+                    {activeSearchMatch && (
+                      <span className="shrink-0 rounded bg-purple-700 px-1.5 py-0.5 text-[10px] font-black text-white">
+                        {activeSearchMatch.id}
+                      </span>
+                    )}
+                    <span className="text-purple-800 tabular-nums">
+                      พบ {(searchCursor % matchedMatches.length) + 1}/{matchedMatches.length}
                     </span>
-                  )}
-                  <span className="px-1 text-purple-700 tabular-nums">
-                    {(searchCursor % matchedMatches.length) + 1}/{matchedMatches.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => stepSearchResult(-1)}
-                    aria-label="แมตช์ก่อนหน้า"
-                    className="rounded p-0.5 text-slate-600 hover:bg-slate-100"
-                  >
-                    <ChevronUp className="h-3.5 w-3.5" />
+                    <span className="truncate text-[10px] font-semibold text-purple-600 md:hidden">
+                      · แตะเพื่อไปที่แมตช์
+                    </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => stepSearchResult(1)}
-                    aria-label="แมตช์ถัดไป"
-                    className="rounded p-0.5 text-slate-600 hover:bg-slate-100"
-                  >
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => stepSearchResult(-1)}
+                      aria-label="แมตช์ก่อนหน้า"
+                      className="rounded-lg bg-white p-1 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 md:p-0.5 md:ring-0"
+                    >
+                      <ChevronUp className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stepSearchResult(1)}
+                      aria-label="แมตช์ถัดไป"
+                      className="rounded-lg bg-white p-1 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 md:p-0.5 md:ring-0"
+                    >
+                      <ChevronDown className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                    </button>
+                  </div>
                 </>
               ) : (
-                <span className="px-1 text-rose-600">ไม่พบ</span>
+                <span className="px-1 text-rose-600">ไม่พบแมตช์ที่ตรงกับคำค้นหา</span>
               )}
             </div>
           )}
-
-          <button
-            type="button"
-            onClick={toggleCompactStack}
-            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-              compactStack
-                ? "bg-emerald-700 text-white shadow-sm"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-emerald-50"
-            }`}
-          >
-            {compactStack ? "เรียงชิดทุกรอบ ✓" : "เรียงชิดทุกรอบ"}
-          </button>
         </div>
       </div>
 
@@ -634,7 +662,7 @@ function BracketTree({
                             height: cardH,
                             width: CARD_W,
                           }}
-                          className={`group absolute left-0 flex flex-col justify-between overflow-hidden rounded-xl border text-left shadow-sm transition-[transform,opacity,border-color,box-shadow] duration-300 ease-out will-change-transform hover:z-10 hover:border-purple-500 hover:shadow-md ${
+                          className={`group absolute left-0 flex scroll-mt-44 flex-col justify-between overflow-hidden rounded-xl border text-left shadow-sm transition-[transform,opacity,border-color,box-shadow] duration-300 ease-out will-change-transform hover:z-10 hover:border-purple-500 hover:shadow-md ${
                             isActiveHit
                               ? "z-20 border-amber-500 bg-amber-50/40 ring-2 ring-amber-400 shadow-lg shadow-amber-200/70"
                               : isSearchHit
