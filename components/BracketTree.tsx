@@ -120,6 +120,7 @@ function BracketTree({
   const [startRoundIdx, setStartRoundIdx] = useState<number>(0);
   const [compactStack, setCompactStack] = useState<boolean>(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const matchCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const switchingFromSearchRef = useRef(false);
   const [activeRoundIdx, setActiveRoundIdx] = useState(0);
@@ -167,25 +168,27 @@ function BracketTree({
     });
   }
 
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
   function handleBracketScroll() {
-    const el = scrollRef.current;
-    if (!el) return;
-    const step = CARD_W + CONN_W;
-    const raw = el.scrollLeft / step;
-    const maxIdx = Math.max(0, visibleRounds.length - 1);
-    setActiveRoundIdx((prev) => {
-      // Smooth hysteresis: hide earlier round once ~65% scrolled off-screen, bring back at ~45%
-      if (raw >= prev + 0.65) {
-        return Math.min(maxIdx, Math.floor(raw + 0.35));
-      }
-      if (raw <= prev - 0.55) {
-        return Math.max(0, Math.ceil(raw - 0.35));
-      }
-      return prev;
-    });
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    // Let native iOS/desktop momentum scroll finish smoothly with zero mid-swipe reflows
+    scrollTimerRef.current = setTimeout(() => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const step = CARD_W + CONN_W;
+      const maxIdx = Math.max(0, visibleRounds.length - 1);
+      const nextIdx = Math.min(maxIdx, Math.max(0, Math.round(el.scrollLeft / step)));
+      setActiveRoundIdx((prev) => (prev === nextIdx ? prev : nextIdx));
+    }, 110);
   }
 
   function jumpToRound(idx: number) {
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
     const el = scrollRef.current;
     if (!el) return;
     const step = CARD_W + CONN_W;
@@ -528,7 +531,8 @@ function BracketTree({
       <div
         ref={scrollRef}
         onScroll={handleBracketScroll}
-        className="overflow-x-auto pb-4 scroll-smooth snap-x snap-proximity md:snap-none"
+        className="overflow-x-auto overscroll-x-contain pb-4"
+        style={{ WebkitOverflowScrolling: "touch" }}
       >
         <div className="inline-flex flex-col">
           {/* Round Headers */}
@@ -584,7 +588,7 @@ function BracketTree({
                 >
                   {/* Match Column */}
                   <div
-                    className="relative shrink-0 snap-start origin-top transition-all duration-300 ease-out"
+                    className="relative shrink-0 origin-top"
                     style={{
                       width: CARD_W,
                       height: totalH,
@@ -625,11 +629,12 @@ function BracketTree({
                           type="button"
                           onClick={() => onSelectMatch(m)}
                           style={{
-                            top,
+                            top: 0,
+                            transform: `translate3d(0, ${top}px, 0)`,
                             height: cardH,
                             width: CARD_W,
                           }}
-                          className={`group absolute left-0 flex flex-col justify-between overflow-hidden rounded-xl border text-left shadow-sm transition-[top,opacity,border-color,box-shadow] duration-300 ease-out hover:z-10 hover:border-purple-500 hover:shadow-md ${
+                          className={`group absolute left-0 flex flex-col justify-between overflow-hidden rounded-xl border text-left shadow-sm transition-[transform,opacity,border-color,box-shadow] duration-300 ease-out will-change-transform hover:z-10 hover:border-purple-500 hover:shadow-md ${
                             isActiveHit
                               ? "z-20 border-amber-500 bg-amber-50/40 ring-2 ring-amber-400 shadow-lg shadow-amber-200/70"
                               : isSearchHit
