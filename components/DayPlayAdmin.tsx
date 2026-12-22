@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { OrgLogo, formatThaiDate } from "@/components/BracketTree";
+import { getCheckinRecordForDay } from "@/lib/checkin-gate";
 import {
   CATEGORIES,
   type CategoryId,
@@ -207,12 +208,17 @@ export default function DayPlayAdmin({
     if (!name || name === "Bye") return "none";
     if (category === "TEAM") {
       const keys = [`TEAM:${name}:MD`, `TEAM:${name}:WD`, `TEAM:${name}:XD`];
-      const count = keys.filter((k) => checkins[k]?.status === "checked_in").length;
+      const count = keys.filter(
+        (k) => getCheckinRecordForDay(checkins, selectedDate, k)?.status === "checked_in"
+      ).length;
       if (count === 3) return "checked_in";
       if (count > 0) return "partial";
       return "none";
     }
-    return checkins[`${category}:${name}`]?.status === "checked_in" ? "checked_in" : "none";
+    return getCheckinRecordForDay(checkins, selectedDate, `${category}:${name}`)?.status ===
+      "checked_in"
+      ? "checked_in"
+      : "none";
   }
 
   function showToast(text: string) {

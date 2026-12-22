@@ -24,7 +24,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { OrgLogo, formatThaiDate } from "@/components/BracketTree";
-import { evaluateCheckinGate } from "@/lib/checkin-gate";
+import {
+  evaluateCheckinGate,
+  getBangkokNowParts,
+  getCheckinRecordForDay,
+  makeDayCheckinKey,
+} from "@/lib/checkin-gate";
 import { ORG_LOGOS } from "@/lib/logos";
 import {
   CATEGORIES,
@@ -45,11 +50,18 @@ function parseDateNumeric(dateStr: string): number {
 }
 
 function getTodayThaiDateStr(): string {
-  const now = new Date();
-  const dd = String(now.getDate()).padStart(2, "0");
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const yyyy = String(now.getFullYear() + 543);
-  return `${dd}/${mm}/${yyyy}`;
+  return getBangkokNowParts().thaiDateStr;
+}
+
+function resolveCheckinRec(
+  checkins: Record<string, CheckinRecord>,
+  key: string
+): CheckinRecord | undefined {
+  const sep = key.indexOf("|");
+  if (sep > 0) {
+    return getCheckinRecordForDay(checkins, key.slice(0, sep), key.slice(sep + 1));
+  }
+  return checkins[key];
 }
 
 type CheckinSortBy =
@@ -242,7 +254,7 @@ export default function CheckinAdmin({
             for (const [rb, label] of rubbers) {
               addEntry(
                 {
-                  key: `TEAM:${s.name}:${rb}`,
+                  key: makeDayCheckinKey(selectedDate, `TEAM:${s.name}:${rb}`),
                   category: "TEAM",
                   entryName: `${s.name} — ${label}`,
                   org: s.org,
@@ -257,7 +269,7 @@ export default function CheckinAdmin({
           } else {
             addEntry(
               {
-                key: `${m.category}:${s.name}`,
+                key: makeDayCheckinKey(selectedDate, `${m.category}:${s.name}`),
                 category: m.category,
                 entryName: s.name,
                 org: s.org,
@@ -352,7 +364,7 @@ export default function CheckinAdmin({
     const list = entries.filter((e) => {
       if (catFilter !== "ALL" && e.category !== catFilter) return false;
       if (orgFilter !== "ALL" && e.org !== orgFilter) return false;
-      const rec = checkins[e.key];
+      const rec = resolveCheckinRec(checkins, e.key);
       const isChecked = rec?.status === "checked_in";
       if (statusFilter === "checked_in" && !isChecked) return false;
       if (statusFilter === "pending" && isChecked) return false;
@@ -379,17 +391,19 @@ export default function CheckinAdmin({
     return [...list].sort((a, b) => {
       if (sortBy === "date_time") return compareDateTime(a, b);
       if (sortBy === "checked_in") {
-        const aChecked = checkins[a.key]?.status === "checked_in" ? 0 : 1;
-        const bChecked = checkins[b.key]?.status === "checked_in" ? 0 : 1;
+        const recA = resolveCheckinRec(checkins, a.key);
+        const recB = resolveCheckinRec(checkins, b.key);
+        const aChecked = recA?.status === "checked_in" ? 0 : 1;
+        const bChecked = recB?.status === "checked_in" ? 0 : 1;
         if (aChecked !== bChecked) return aChecked - bChecked;
-        const aAt = checkins[a.key]?.status === "checked_in" ? Date.parse(checkins[a.key].checkedInAt) || 0 : 0;
-        const bAt = checkins[b.key]?.status === "checked_in" ? Date.parse(checkins[b.key].checkedInAt) || 0 : 0;
+        const aAt = recA?.status === "checked_in" ? Date.parse(recA.checkedInAt) || 0 : 0;
+        const bAt = recB?.status === "checked_in" ? Date.parse(recB.checkedInAt) || 0 : 0;
         if (aAt !== bAt) return bAt - aAt;
         return compareDateTime(a, b);
       }
       if (sortBy === "not_checked_in") {
-        const aChecked = checkins[a.key]?.status === "checked_in" ? 1 : 0;
-        const bChecked = checkins[b.key]?.status === "checked_in" ? 1 : 0;
+        const aChecked = resolveCheckinRec(checkins, a.key)?.status === "checked_in" ? 1 : 0;
+        const bChecked = resolveCheckinRec(checkins, b.key)?.status === "checked_in" ? 1 : 0;
         if (aChecked !== bChecked) return aChecked - bChecked;
         return compareDateTime(a, b);
       }
@@ -403,7 +417,7 @@ export default function CheckinAdmin({
 
   const summary = useMemo(() => {
     const total = entries.length;
-    const checked = entries.filter((e) => checkins[e.key]?.status === "checked_in").length;
+    const checked = entries.filter((e) => resolveCheckinRec(checkins, e.key)?.status === "checked_in").length;
     return { total, checked, pending: total - checked };
   }, [entries, checkins]);
 
@@ -1069,7 +1083,7 @@ export default function CheckinAdmin({
             </div>
           ) : (
             filtered.map((entry) => {
-              const rec = checkins[entry.key];
+              const rec = resolveCheckinRec(checkins, entry.key);
               const isChecked = rec?.status === "checked_in";
               return (
                 <div

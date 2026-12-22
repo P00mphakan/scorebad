@@ -1,4 +1,25 @@
-import type { CheckinDayGate, CheckinGateMode } from "./types";
+import type { CheckinDayGate, CheckinGateMode, CheckinRecord } from "./types";
+
+export function makeDayCheckinKey(dateStr: string | undefined, baseKey: string): string {
+  return dateStr ? `${dateStr}|${baseKey}` : baseKey;
+}
+
+export function getCheckinRecordForDay(
+  checkins: Record<string, CheckinRecord>,
+  dateStr: string | undefined,
+  baseKey: string
+): CheckinRecord | undefined {
+  if (!dateStr) return checkins[baseKey];
+  const dayKey = `${dateStr}|${baseKey}`;
+  if (checkins[dayKey]) return checkins[dayKey];
+  // Legacy fallback: only match records without date prefix if checkedInAt falls on the exact same Thai date
+  const legacy = checkins[baseKey];
+  if (legacy?.checkedInAt) {
+    const recDate = getBangkokNowParts(new Date(legacy.checkedInAt)).thaiDateStr;
+    if (recDate === dateStr) return legacy;
+  }
+  return undefined;
+}
 
 export function parseThaiDateNum(dateStr: string): number {
   const [dd, mm, yyyy] = dateStr.split("/").map(Number);

@@ -13,7 +13,12 @@ import {
   UserCheck,
 } from "lucide-react";
 import { OrgLogo, formatThaiDate } from "@/components/BracketTree";
-import { evaluateCheckinGate } from "@/lib/checkin-gate";
+import {
+  evaluateCheckinGate,
+  getBangkokNowParts,
+  getCheckinRecordForDay,
+  makeDayCheckinKey,
+} from "@/lib/checkin-gate";
 import {
   CATEGORIES,
   type CategoryId,
@@ -30,11 +35,18 @@ function parseDateNumeric(dateStr: string): number {
 }
 
 function getTodayThaiDateStr(): string {
-  const now = new Date();
-  const dd = String(now.getDate()).padStart(2, "0");
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const yyyy = String(now.getFullYear() + 543);
-  return `${dd}/${mm}/${yyyy}`;
+  return getBangkokNowParts().thaiDateStr;
+}
+
+function resolveCheckinRec(
+  checkins: Record<string, CheckinRecord>,
+  key: string
+): CheckinRecord | undefined {
+  const sep = key.indexOf("|");
+  if (sep > 0) {
+    return getCheckinRecordForDay(checkins, key.slice(0, sep), key.slice(sep + 1));
+  }
+  return checkins[key];
 }
 
 type CheckinEntry = {
@@ -184,7 +196,7 @@ export default function PublicCheckin({
           for (const [rb, label] of rubbers) {
             addEntry(
               {
-                key: `TEAM:${s.name}:${rb}`,
+                key: makeDayCheckinKey(activeDayPlayDate, `TEAM:${s.name}:${rb}`),
                 category: "TEAM",
                 entryName: `${s.name} — ${label}`,
                 org: s.org,
@@ -197,7 +209,7 @@ export default function PublicCheckin({
         } else {
           addEntry(
             {
-              key: `${m.category}:${s.name}`,
+              key: makeDayCheckinKey(activeDayPlayDate, `${m.category}:${s.name}`),
               category: m.category,
               entryName: s.name,
               org: s.org,
@@ -231,31 +243,45 @@ export default function PublicCheckin({
     return () => clearInterval(t);
   }, []);
 
-  // Realtime sync so if someone else checks in or admin toggles Power Switch / schedule, status updates live
+  // Realtime sync + 5s serverless-safe polling fallback so /checkin and /admin/checkin always match
   useEffect(() => {
+    const refresh = async () => {
+      try {
+        const res = await fetch("/api/checkin/public", { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            checkins: Record<string, CheckinRecord>;
+            checkinDisplayMode?: CheckinDisplayMode;
+            checkinGates?: Record<string, CheckinDayGate>;
+          };
+          setCheckins(data.checkins);
+          if (data.checkinDisplayMode) setDisplayMode(data.checkinDisplayMode);
+          if (data.checkinGates) setGates(data.checkinGates);
+          setNowTick(Date.now());
+        }
+      } catch {
+        // ignore transient error
+      }
+    };
+
     const es = new EventSource("/api/realtime");
     es.onmessage = async (ev) => {
       try {
         const msg = JSON.parse(ev.data) as { type?: string };
         if (msg.type === "checkin_updated" || msg.type === "tournaments_updated") {
-          const res = await fetch("/api/checkin/public", { cache: "no-store" });
-          if (res.ok) {
-            const data = (await res.json()) as {
-              checkins: Record<string, CheckinRecord>;
-              checkinDisplayMode?: CheckinDisplayMode;
-              checkinGates?: Record<string, CheckinDayGate>;
-            };
-            setCheckins(data.checkins);
-            if (data.checkinDisplayMode) setDisplayMode(data.checkinDisplayMode);
-            if (data.checkinGates) setGates(data.checkinGates);
-            setNowTick(Date.now());
-          }
+          await refresh();
         }
       } catch {
         // ignore
       }
     };
-    return () => es.close();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 5000);
+    return () => {
+      es.close();
+      clearInterval(timer);
+    };
   }, []);
 
   const filtered = useMemo(() => {
@@ -390,7 +416,7 @@ export default function PublicCheckin({
               </button>
             </div>
 
-            {checkins[selectedEntry.key]?.status === "checked_in" ? (
+            {resolveCheckinRec(checkins, selectedEntry.key)?.status === "checked_in" ? (
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
                 <div className="flex items-center gap-2 font-black">
                   <CheckCircle2 className="h-4 w-4 text-emerald-700" />
@@ -399,11 +425,15 @@ export default function PublicCheckin({
                 <p className="mt-1 flex items-center gap-1 text-emerald-800">
                   <Clock3 className="h-3.5 w-3.5" />
                   เวลา:{" "}
-                  {new Date(checkins[selectedEntry.key].checkedInAt).toLocaleString("th-TH")}
+                  {new Date(
+                    resolveCheckinRec(checkins, selectedEntry.key)!.checkedInAt
+                  ).toLocaleString("th-TH")}
                 </p>
-                <p className="mt-0.5 text-emerald-800">
-                  ผู้ลงชื่อ: {checkins[selectedEntry.key].checkedInByName}
-                </p>
+                {resolveCheckinRec(checkins, selectedEntry.key)?.checkedInByName && (
+                  <p className="mt-0.5 text-emerald-800">
+                    ผู้ลงชื่อ: {resolveCheckinRec(checkins, selectedEntry.key)!.checkedInByName}
+                  </p>
+                )}
               </div>
             ) : !gateEval.isOpen ? (
               <div className="space-y-3">
@@ -507,7 +537,7 @@ export default function PublicCheckin({
 
           <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
             {filtered.map((entry) => {
-              const rec = checkins[entry.key];
+              const rec = resolveCheckinRec(checkins, entry.key);
               const done = rec?.status === "checked_in";
               const isSelected = selectedKey === entry.key;
               return (
