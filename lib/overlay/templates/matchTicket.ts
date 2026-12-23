@@ -6,9 +6,11 @@ import {
   drawFittedText,
   drawHairline,
   drawMedalBadge,
+  drawOrgLogoCircle,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getWinningSide,
@@ -184,7 +186,7 @@ export const matchTicketTemplate: TemplateDefinition = {
   draw(
     ctx: CanvasRenderingContext2D,
     state: OverlayState,
-    _opts?: DrawContextOptions
+    opts?: DrawContextOptions
   ): { width: number; height: number } {
     const layout = computeTicketLayout(state);
     const colors = resolveThemeColors(state.style, state.match);
@@ -261,25 +263,64 @@ export const matchTicketTemplate: TemplateDefinition = {
         if (layout.showHero) {
           advance(12);
           const heroMidY = curY + 44;
+          const logoA = visibility.showOrgLogo
+            ? getLogoImage(opts, match.teamA.logoUrl, match.teamA.abbr)
+            : null;
+          const logoB = visibility.showOrgLogo
+            ? getLogoImage(opts, match.teamB.logoUrl, match.teamB.abbr)
+            : null;
+          const logoR = 17;
+          const logoGap = 8;
 
           if (visibility.showTeamAbbr && visibility.showSetScore) {
             const abbrLine = `${(match.teamA.abbr || 'TEAM A').toUpperCase()}  vs  ${(match.teamB.abbr || 'TEAM B').toUpperCase()}`;
+            let teamX = leftPadX;
+            if (logoA) {
+              drawOrgLogoCircle(ctx, logoA, match.teamA.abbr, teamX + logoR, heroMidY, logoR, {
+                bg: '#FFFFFF',
+                borderColor: colors.hairline,
+                borderWidth: 1.4,
+                paddingRatio: 0.14,
+              });
+              teamX += logoR * 2 + logoGap;
+            }
+
+            const logoOverhead = (logoA ? logoR * 2 + logoGap : 0) + (logoB ? logoR * 2 + logoGap : 0);
             ctx.fillStyle = colors.primary;
             ctx.textBaseline = 'middle';
             const fittedTeams = drawFittedText(
               ctx,
               abbrLine,
-              leftPadX,
+              teamX,
               heroMidY,
-              leftContentW * 0.56,
+              Math.max(100, leftContentW * 0.56 - logoOverhead),
               44,
-              24,
+              22,
               (s) => displayFont(s, 800),
               'left'
             );
 
+            let afterTeamsX = teamX + fittedTeams.width;
+            if (logoB) {
+              drawOrgLogoCircle(
+                ctx,
+                logoB,
+                match.teamB.abbr,
+                afterTeamsX + logoGap + logoR,
+                heroMidY,
+                logoR,
+                {
+                  bg: '#FFFFFF',
+                  borderColor: colors.hairline,
+                  borderWidth: 1.4,
+                  paddingRatio: 0.14,
+                }
+              );
+              afterTeamsX += logoR * 2 + logoGap;
+            }
+
             // Large Set Score alongside teams
-            const scoreX = leftPadX + fittedTeams.width + 26;
+            const scoreX = afterTeamsX + 22;
             const scoreA = String(match.teamA.setsWon);
             const scoreB = String(match.teamB.setsWon);
             ctx.font = displayFont(84, 800);
@@ -305,19 +346,46 @@ export const matchTicketTemplate: TemplateDefinition = {
             ctx.fillText(scoreStr, leftPadX, heroMidY + 2);
           } else {
             const abbrLine = `${(match.teamA.abbr || 'TEAM A').toUpperCase()}  vs  ${(match.teamB.abbr || 'TEAM B').toUpperCase()}`;
+            let teamX = leftPadX;
+            if (logoA) {
+              drawOrgLogoCircle(ctx, logoA, match.teamA.abbr, teamX + logoR, heroMidY, logoR, {
+                bg: '#FFFFFF',
+                borderColor: colors.hairline,
+                borderWidth: 1.4,
+                paddingRatio: 0.14,
+              });
+              teamX += logoR * 2 + logoGap;
+            }
+            const logoOverhead = (logoA ? logoR * 2 + logoGap : 0) + (logoB ? logoR * 2 + logoGap : 0);
             ctx.fillStyle = colors.primary;
             ctx.textBaseline = 'middle';
-            drawFittedText(
+            const fitted = drawFittedText(
               ctx,
               abbrLine,
-              leftPadX,
+              teamX,
               heroMidY,
-              leftContentW,
+              Math.max(120, leftContentW - logoOverhead),
               52,
-              26,
+              24,
               (s) => displayFont(s, 800),
               'left'
             );
+            if (logoB) {
+              drawOrgLogoCircle(
+                ctx,
+                logoB,
+                match.teamB.abbr,
+                teamX + fitted.width + logoGap + logoR,
+                heroMidY,
+                logoR,
+                {
+                  bg: '#FFFFFF',
+                  borderColor: colors.hairline,
+                  borderWidth: 1.4,
+                  paddingRatio: 0.14,
+                }
+              );
+            }
           }
 
           curY += 88;

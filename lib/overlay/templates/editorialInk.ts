@@ -5,11 +5,13 @@ import {
   drawFittedText,
   drawHairline,
   drawMedalBadge,
+  drawOrgLogoCircle,
   drawSpeedometerMiniIcon,
   fitText,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   hasActiveMedal,
@@ -131,11 +133,17 @@ export const editorialInkTemplate: TemplateDefinition = {
   draw(
     ctx: CanvasRenderingContext2D,
     state: OverlayState,
-    _opts?: DrawContextOptions
+    opts?: DrawContextOptions
   ): { width: number; height: number } {
-    const { match, style } = state;
+    const { match, style, visibility } = state;
     const theme = resolveThemeColors(style, match);
     const layout = computeLayout(state);
+    const logoA = visibility.showOrgLogo
+      ? getLogoImage(opts, match.teamA.logoUrl, match.teamA.abbr)
+      : null;
+    const logoB = visibility.showOrgLogo
+      ? getLogoImage(opts, match.teamB.logoUrl, match.teamB.abbr)
+      : null;
 
     const width = LOGICAL_WIDTH;
     const padX = 64;
@@ -293,45 +301,99 @@ export const editorialInkTemplate: TemplateDefinition = {
             ctx.fillStyle = theme.primary;
             ctx.fillText(scoreB, bx, midY + 6);
 
-            if (layout.hasTeamAbbr) {
-              const offset = scoreSpan / 2 + 46;
-              const maxTeamW = Math.max(110, centerX - offset - padX);
+            if (layout.hasTeamAbbr || logoA || logoB) {
+              const offset = scoreSpan / 2 + 42;
+              const logoR = 26;
+              const logoGap = 14;
 
-              if (match.teamA.abbr) {
+              if (layout.hasTeamAbbr && match.teamA.abbr) {
+                const maxTeamW = Math.max(
+                  85,
+                  centerX - offset - padX - (logoA ? logoR * 2 + logoGap : 0)
+                );
                 ctx.fillStyle = theme.primary;
-                drawFittedText(
+                const fittedA = drawFittedText(
                   ctx,
                   match.teamA.abbr.toUpperCase(),
                   centerX - offset,
                   midY + 6,
                   maxTeamW,
                   56,
-                  26,
+                  24,
                   (s) => uiFont(s, 700),
                   'right'
                 );
+                if (logoA) {
+                  drawOrgLogoCircle(
+                    ctx,
+                    logoA,
+                    match.teamA.abbr,
+                    centerX - offset - fittedA.width - logoGap - logoR,
+                    midY + 4,
+                    logoR,
+                    { borderColor: ruleColor, borderWidth: 1.5 }
+                  );
+                }
+              } else if (logoA) {
+                drawOrgLogoCircle(
+                  ctx,
+                  logoA,
+                  match.teamA.abbr,
+                  centerX - offset - logoR,
+                  midY + 4,
+                  logoR + 3,
+                  { borderColor: ruleColor, borderWidth: 1.5 }
+                );
               }
-              if (match.teamB.abbr) {
+
+              if (layout.hasTeamAbbr && match.teamB.abbr) {
+                const maxTeamW = Math.max(
+                  85,
+                  centerX - offset - padX - (logoB ? logoR * 2 + logoGap : 0)
+                );
                 ctx.fillStyle = theme.primary;
-                drawFittedText(
+                const fittedB = drawFittedText(
                   ctx,
                   match.teamB.abbr.toUpperCase(),
                   centerX + offset,
                   midY + 6,
                   maxTeamW,
                   56,
-                  26,
+                  24,
                   (s) => uiFont(s, 700),
                   'left'
+                );
+                if (logoB) {
+                  drawOrgLogoCircle(
+                    ctx,
+                    logoB,
+                    match.teamB.abbr,
+                    centerX + offset + fittedB.width + logoGap + logoR,
+                    midY + 4,
+                    logoR,
+                    { borderColor: ruleColor, borderWidth: 1.5 }
+                  );
+                }
+              } else if (logoB) {
+                drawOrgLogoCircle(
+                  ctx,
+                  logoB,
+                  match.teamB.abbr,
+                  centerX + offset + logoR,
+                  midY + 4,
+                  logoR + 3,
+                  { borderColor: ruleColor, borderWidth: 1.5 }
                 );
               }
             }
           } else if (layout.hasTeamAbbr) {
-            const maxTeamW = centerX - padX - 58;
+            const logoR = 23;
+            const logoGap = 14;
+            const maxTeamW = centerX - padX - 58 - (logoA || logoB ? logoR * 2 + logoGap : 0);
             ctx.fillStyle = theme.primary;
             ctx.fillRect(centerX - 28, midY - 3, 56, 6);
 
-            drawFittedText(
+            const fittedA = drawFittedText(
               ctx,
               match.teamA.abbr.toUpperCase(),
               centerX - 44,
@@ -342,7 +404,18 @@ export const editorialInkTemplate: TemplateDefinition = {
               (s) => uiFont(s, 700),
               'right'
             );
-            drawFittedText(
+            if (logoA) {
+              drawOrgLogoCircle(
+                ctx,
+                logoA,
+                match.teamA.abbr,
+                centerX - 44 - fittedA.width - logoGap - logoR,
+                midY,
+                logoR,
+                { borderColor: ruleColor, borderWidth: 1.5 }
+              );
+            }
+            const fittedB = drawFittedText(
               ctx,
               match.teamB.abbr.toUpperCase(),
               centerX + 44,
@@ -353,6 +426,17 @@ export const editorialInkTemplate: TemplateDefinition = {
               (s) => uiFont(s, 700),
               'left'
             );
+            if (logoB) {
+              drawOrgLogoCircle(
+                ctx,
+                logoB,
+                match.teamB.abbr,
+                centerX + 44 + fittedB.width + logoGap + logoR,
+                midY,
+                logoR,
+                { borderColor: ruleColor, borderWidth: 1.5 }
+              );
+            }
           }
         },
         shadowOpts

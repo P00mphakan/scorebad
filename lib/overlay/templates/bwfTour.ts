@@ -4,11 +4,13 @@ import {
   displayFont,
   drawFittedText,
   drawMedalBadge,
+  drawOrgLogoCircle,
   drawPill,
   drawShuttlecockIcon,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getWinningSide,
@@ -127,7 +129,7 @@ export const bwfTourTemplate: TemplateDefinition = {
   draw(
     ctx: CanvasRenderingContext2D,
     state: OverlayState,
-    _opts?: DrawContextOptions
+    opts?: DrawContextOptions
   ): { width: number; height: number } {
     const { match, style } = state;
     const theme = resolveThemeColors(style, match);
@@ -329,6 +331,7 @@ export const bwfTourTemplate: TemplateDefinition = {
       side: 'A' | 'B';
       abbr: string;
       orgName?: string;
+      logoUrl?: string;
       players: string[];
       setsWon: number;
       isWinner: boolean;
@@ -339,6 +342,7 @@ export const bwfTourTemplate: TemplateDefinition = {
         side: 'A',
         abbr: match.teamA.abbr,
         orgName: match.teamA.orgName,
+        logoUrl: match.teamA.logoUrl,
         players: match.teamA.players,
         setsWon: match.teamA.setsWon,
         isWinner: winner === 'A',
@@ -349,6 +353,7 @@ export const bwfTourTemplate: TemplateDefinition = {
         side: 'B',
         abbr: match.teamB.abbr,
         orgName: match.teamB.orgName,
+        logoUrl: match.teamB.logoUrl,
         players: match.teamB.players,
         setsWon: match.teamB.setsWon,
         isWinner: winner === 'B',
@@ -381,39 +386,51 @@ export const bwfTourTemplate: TemplateDefinition = {
       );
 
       let textStartX = padX + 32;
+      const logoImg = state.visibility.showOrgLogo
+        ? getLogoImage(opts, row.logoUrl, row.abbr)
+        : null;
 
-      // Circular Team/Faculty Badge on Left
-      if (layout.hasTeamAbbr) {
+      // Circular Team/Faculty Badge on Left (real logo when showOrgLogo is ON & loaded)
+      if (logoImg || layout.hasTeamAbbr) {
         const badgeR = 34;
         const badgeCx = padX + ROW_H / 2;
         const badgeCy = rowMidY;
 
-        ctx.save();
-        // Outer subtle ring
-        ctx.beginPath();
-        ctx.arc(badgeCx, badgeCy, badgeR + 2, 0, Math.PI * 2);
-        ctx.fillStyle = isDarkBars ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.08)';
-        ctx.fill();
+        if (logoImg) {
+          drawOrgLogoCircle(ctx, logoImg, row.abbr || row.side, badgeCx, badgeCy, badgeR, {
+            bg: '#FFFFFF',
+            borderColor: isDarkBars ? 'rgba(255,255,255,0.28)' : 'rgba(15,23,42,0.14)',
+            borderWidth: 2,
+            paddingRatio: 0.14,
+          });
+        } else {
+          ctx.save();
+          // Outer subtle ring
+          ctx.beginPath();
+          ctx.arc(badgeCx, badgeCy, badgeR + 2, 0, Math.PI * 2);
+          ctx.fillStyle = isDarkBars ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.08)';
+          ctx.fill();
 
-        // Inner circular team badge
-        ctx.beginPath();
-        ctx.arc(badgeCx, badgeCy, badgeR, 0, Math.PI * 2);
-        ctx.fillStyle = row.badgeBg;
-        ctx.fill();
+          // Inner circular team badge
+          ctx.beginPath();
+          ctx.arc(badgeCx, badgeCy, badgeR, 0, Math.PI * 2);
+          ctx.fillStyle = row.badgeBg;
+          ctx.fill();
 
-        ctx.fillStyle = row.badgeText;
-        drawFittedText(
-          ctx,
-          (row.abbr || row.side).toUpperCase(),
-          badgeCx,
-          badgeCy + 1,
-          badgeR * 1.65,
-          25,
-          13,
-          (s) => displayFont(s, 800),
-          'center'
-        );
-        ctx.restore();
+          ctx.fillStyle = row.badgeText;
+          drawFittedText(
+            ctx,
+            (row.abbr || row.side).toUpperCase(),
+            badgeCx,
+            badgeCy + 1,
+            badgeR * 1.65,
+            25,
+            13,
+            (s) => displayFont(s, 800),
+            'center'
+          );
+          ctx.restore();
+        }
 
         textStartX = padX + ROW_H + 16;
       }

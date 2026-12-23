@@ -15,6 +15,7 @@ interface CanvasStageProps {
   hasUserPhoto: boolean;
   state: OverlayState;
   fontsReady: number;
+  orgLogos?: Record<string, HTMLImageElement>;
   onChangeTransform: (patch: Partial<OverlayTransform>) => void;
   onUploadClick: () => void;
 }
@@ -87,6 +88,7 @@ export default function CanvasStage({
   hasUserPhoto,
   state,
   fontsReady,
+  orgLogos,
   onChangeTransform,
   onUploadClick,
 }: CanvasStageProps) {
@@ -182,6 +184,7 @@ export default function CanvasStage({
     drawTemplate(ctx, state.templateId, state, {
       isTransparentExport: false,
       backgroundCanvas: canvas,
+      orgLogos,
       overlayRectInBg: {
         x: placement.originX,
         y: placement.originY,
@@ -245,7 +248,7 @@ export default function CanvasStage({
       }
       ctx.restore();
     }
-  }, [photo, state, displayW, displayH, fontsReady, selected, guides]);
+  }, [photo, state, displayW, displayH, fontsReady, orgLogos, selected, guides]);
 
   const hitTest = (
     localX: number,

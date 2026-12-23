@@ -15,7 +15,20 @@ export interface OverlayPlacement {
 
 const LOGICAL_REFERENCE_SIZE = 1080;
 const STICKER_LOGICAL_PADDING = 36;
-const MAX_SAFE_CANVAS_EDGE = 2048;
+const MAX_STICKER_CANVAS_EDGE = 2048;
+const MOBILE_MAX_PIXELS = 16_000_000;
+const DESKTOP_MAX_PIXELS = 64_000_000;
+
+export interface CompositeExportOptions {
+  maxPixels?: number;
+  maxEdge?: number;
+  orgLogos?: Record<string, HTMLImageElement>;
+}
+
+export interface StickerExportOptions {
+  targetWidth?: number;
+  orgLogos?: Record<string, HTMLImageElement>;
+}
 
 /**
  * Computes the aspect-ratio-locked placement of an overlay on a target canvas.
@@ -135,21 +148,42 @@ function getSourceDimensions(photo: HTMLImageElement | HTMLCanvasElement): {
 
 /**
  * Renders the full-resolution combined photo + edge scrim + vector overlay
- * matching the exact original photo aspect ratio, capped at `maxEdge` (2048px)
- * for iOS Safari canvas memory safety.
+ * preserving 100% original photo dimensions by default, with only a mobile
+ * Safari memory-safety pixel-area guard (~16MP on mobile/tablet, 64MP on desktop).
  */
 export function renderCompositeCanvas(
   photo: HTMLImageElement | HTMLCanvasElement,
   state: OverlayState,
-  maxEdge: number = MAX_SAFE_CANVAS_EDGE
+  optionsOrMaxEdge?: number | CompositeExportOptions
 ): HTMLCanvasElement {
   const { width: srcW, height: srcH } = getSourceDimensions(photo);
-  const safeCap = Math.max(256, Math.min(MAX_SAFE_CANVAS_EDGE, maxEdge));
-  const longest = Math.max(srcW, srcH, 1);
-  const downscale = longest > safeCap ? safeCap / longest : 1;
 
-  const outW = Math.max(1, Math.round(srcW * downscale));
-  const outH = Math.max(1, Math.round(srcH * downscale));
+  let orgLogos: Record<string, HTMLImageElement> | undefined;
+  let explicitMaxEdge: number | undefined;
+  let maxPixels: number;
+
+  if (typeof optionsOrMaxEdge === 'number') {
+    explicitMaxEdge = Math.max(256, optionsOrMaxEdge);
+    maxPixels = isMobileOrTabletDevice() ? MOBILE_MAX_PIXELS : DESKTOP_MAX_PIXELS;
+  } else {
+    orgLogos = optionsOrMaxEdge?.orgLogos;
+    explicitMaxEdge = optionsOrMaxEdge?.maxEdge;
+    maxPixels =
+      optionsOrMaxEdge?.maxPixels ??
+      (isMobileOrTabletDevice() ? MOBILE_MAX_PIXELS : DESKTOP_MAX_PIXELS);
+  }
+
+  let scale = 1;
+  if (explicitMaxEdge && Math.max(srcW, srcH) > explicitMaxEdge) {
+    scale = Math.min(scale, explicitMaxEdge / Math.max(srcW, srcH, 1));
+  }
+  const totalPixels = srcW * srcH;
+  if (totalPixels > maxPixels && totalPixels > 0) {
+    scale = Math.min(scale, Math.sqrt(maxPixels / totalPixels));
+  }
+
+  const outW = Math.max(1, Math.round(srcW * scale));
+  const outH = Math.max(1, Math.round(srcH * scale));
 
   const canvas = document.createElement('canvas');
   canvas.width = outW;
@@ -189,6 +223,7 @@ export function renderCompositeCanvas(
       w: placement.drawWidth,
       h: placement.drawHeight,
     },
+    orgLogos,
   });
   ctx.restore();
 
@@ -202,19 +237,29 @@ export function renderCompositeCanvas(
  */
 export function renderTransparentStickerCanvas(
   state: OverlayState,
-  targetWidth: number = 1600
+  targetWidthOrOpts: number | StickerExportOptions = 1600,
+  orgLogosArg?: Record<string, HTMLImageElement>
 ): HTMLCanvasElement {
+  const targetWidth =
+    typeof targetWidthOrOpts === 'number'
+      ? targetWidthOrOpts
+      : targetWidthOrOpts.targetWidth ?? 1600;
+  const orgLogos =
+    typeof targetWidthOrOpts === 'number'
+      ? orgLogosArg
+      : targetWidthOrOpts.orgLogos ?? orgLogosArg;
+
   const measured = measureTemplate(state.templateId, state);
   const pad = STICKER_LOGICAL_PADDING;
   const logicalW = Math.max(64, measured.width + pad * 2);
   const logicalH = Math.max(64, measured.height + pad * 2);
 
-  const safeTarget = Math.max(512, Math.min(MAX_SAFE_CANVAS_EDGE, targetWidth));
+  const safeTarget = Math.max(512, Math.min(MAX_STICKER_CANVAS_EDGE, targetWidth));
   const maxLogical = Math.max(logicalW, logicalH, 1);
   const pixelScale = Math.min(2.25, Math.max(1, safeTarget / maxLogical));
 
-  const outW = Math.min(MAX_SAFE_CANVAS_EDGE, Math.max(1, Math.ceil(logicalW * pixelScale)));
-  const outH = Math.min(MAX_SAFE_CANVAS_EDGE, Math.max(1, Math.ceil(logicalH * pixelScale)));
+  const outW = Math.min(MAX_STICKER_CANVAS_EDGE, Math.max(1, Math.ceil(logicalW * pixelScale)));
+  const outH = Math.min(MAX_STICKER_CANVAS_EDGE, Math.max(1, Math.ceil(logicalH * pixelScale)));
 
   const canvas = document.createElement('canvas');
   canvas.width = outW;
@@ -233,6 +278,7 @@ export function renderTransparentStickerCanvas(
   drawTemplate(ctx, state.templateId, state, {
     isTransparentExport: true,
     backgroundCanvas: null,
+    orgLogos,
   });
   ctx.restore();
 

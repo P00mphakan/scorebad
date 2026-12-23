@@ -29,6 +29,7 @@ const VISIBILITY_ITEMS: Array<{
   { key: 'showTournamentTitle', label: 'ชื่อรายการแข่งขัน', hint: 'Tournament Title' },
   { key: 'showMatchMeta', label: 'วันและลำดับแมตช์', hint: 'DAY X • MATCH #XX' },
   { key: 'showTeamAbbr', label: 'รหัสคณะ / ทีม', hint: 'เช่น DENT vs ENG' },
+  { key: 'showOrgLogo', label: 'โลโก้หน่วยงาน / คณะ', hint: 'ตราสัญลักษณ์คณะ/หน่วยงาน' },
   { key: 'showPlayerNames', label: 'รายชื่อนักกีฬา', hint: 'เดี่ยว / คู่' },
   { key: 'showSetScore', label: 'สกอร์เซต (ตัวใหญ่)', hint: 'เช่น 2 - 1' },
   { key: 'showGameScores', label: 'คะแนนแต่ละเกม', hint: 'เช่น 21-18 19-21 21-15' },

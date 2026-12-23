@@ -1,3 +1,4 @@
+import { ORG_LOGOS } from "@/lib/logos";
 import {
   TOURNAMENT_TITLES,
   type CategoryPodium,
@@ -5,6 +6,34 @@ import {
   type PodiumWinnerEntry,
   type TeamSideData,
 } from "./types";
+
+const ORG_LOGO_LOWER_MAP: Record<string, string> = Object.fromEntries(
+  Object.entries(ORG_LOGOS).map(([k, v]) => [k.toLowerCase(), v])
+);
+
+/**
+ * Resolve a CMU faculty/organization logo URL from an abbreviation or team code
+ * (e.g. "DENT", "MED", "SCI_1", "OOU_1", "STeP"). Returns undefined if no verified logo exists.
+ */
+export function resolveOrgLogoUrl(abbr?: string): string | undefined {
+  const code = (abbr ?? "").trim();
+  if (!code || code === "-" || code.toUpperCase() === "TBD") return undefined;
+  const direct =
+    ORG_LOGOS[code] ??
+    ORG_LOGOS[code.toUpperCase()] ??
+    ORG_LOGO_LOWER_MAP[code.toLowerCase()];
+  if (direct) return direct;
+
+  const base = code.replace(/_\d+$/, "");
+  if (base && base !== code) {
+    return (
+      ORG_LOGOS[base] ??
+      ORG_LOGOS[base.toUpperCase()] ??
+      ORG_LOGO_LOWER_MAP[base.toLowerCase()]
+    );
+  }
+  return undefined;
+}
 
 export const SAMPLE_MATCHES: MatchOverlayData[] = [
   {
@@ -16,12 +45,14 @@ export const SAMPLE_MATCHES: MatchOverlayData[] = [
     teamA: {
       abbr: "DENT",
       orgName: "คณะทันตแพทยศาสตร์",
+      logoUrl: resolveOrgLogoUrl("DENT"),
       players: ["P. BOONPIM", "N. NAM"],
       setsWon: 2,
     },
     teamB: {
       abbr: "ENG",
       orgName: "คณะวิศวกรรมศาสตร์",
+      logoUrl: resolveOrgLogoUrl("ENG"),
       players: ["J. NATH", "S. SANGA"],
       setsWon: 1,
     },
@@ -49,12 +80,14 @@ export const SAMPLE_MATCHES: MatchOverlayData[] = [
     teamA: {
       abbr: "MED",
       orgName: "คณะแพทยศาสตร์",
+      logoUrl: resolveOrgLogoUrl("MED"),
       players: ["ปิยธิดา วงศ์คำ", "สุพัตรา แก้วใส"],
       setsWon: 2,
     },
     teamB: {
       abbr: "PHARX",
       orgName: "คณะเภสัชศาสตร์",
+      logoUrl: resolveOrgLogoUrl("PHARX"),
       players: ["กนกวรรณ ศรีสุข", "พิมพ์ชนก ใจดี"],
       setsWon: 0,
     },
@@ -81,12 +114,14 @@ export const SAMPLE_MATCHES: MatchOverlayData[] = [
     teamA: {
       abbr: "SCI",
       orgName: "คณะวิทยาศาสตร์",
+      logoUrl: resolveOrgLogoUrl("SCI"),
       players: ["กมลภพ ศรีโสภา", "ณัฐณิชา มณีรัตน์"],
       setsWon: 2,
     },
     teamB: {
       abbr: "CAMT",
       orgName: "วิทยาลัยศิลปะ สื่อ และเทคโนโลยี",
+      logoUrl: resolveOrgLogoUrl("CAMT"),
       players: ["ณัฎธ์ เต่าทอง", "ชลธิชา ปิงยศ"],
       setsWon: 1,
     },
@@ -114,12 +149,14 @@ export const SAMPLE_MATCHES: MatchOverlayData[] = [
     teamA: {
       abbr: "OOU",
       orgName: "สำนักงานมหาวิทยาลัย",
+      logoUrl: resolveOrgLogoUrl("OOU"),
       players: ["กรกช มาลี", "นพคุณ วรสา"],
       setsWon: 2,
     },
     teamB: {
       abbr: "FON",
       orgName: "คณะพยาบาลศาสตร์",
+      logoUrl: resolveOrgLogoUrl("FON"),
       players: ["พัชรพล ปิงยศ", "เฉลิมพล เชียงหลง"],
       setsWon: 0,
     },
@@ -146,12 +183,14 @@ export const SAMPLE_MATCHES: MatchOverlayData[] = [
     teamA: {
       abbr: "DENT",
       orgName: "คณะทันตแพทยศาสตร์",
+      logoUrl: resolveOrgLogoUrl("DENT"),
       players: ["DENT_1"],
       setsWon: 2,
     },
     teamB: {
       abbr: "MED",
       orgName: "คณะแพทยศาสตร์",
+      logoUrl: resolveOrgLogoUrl("MED"),
       players: ["MED_1"],
       setsWon: 1,
     },

@@ -7,6 +7,7 @@ export type BadmintonCategory = 'MS' | 'WS' | 'MD' | 'WD' | 'XD' | '';
 export interface TeamSideData {
   abbr: string;
   orgName?: string;
+  logoUrl?: string;
   players: string[];
   setsWon: number;
 }
@@ -42,6 +43,7 @@ export interface FieldVisibility {
   showTournamentTitle: boolean;
   showMatchMeta: boolean;
   showTeamAbbr: boolean;
+  showOrgLogo: boolean;
   showPlayerNames: boolean;
   showSetScore: boolean;
   showGameScores: boolean;
@@ -68,6 +70,7 @@ export type TemplateId =
 export interface PodiumWinnerEntry {
   abbr: string;
   orgName?: string;
+  logoUrl?: string;
   players?: string[];
   scoreText?: string;
   rank: 1 | 2 | 3;
@@ -148,6 +151,7 @@ export const DEFAULT_MATCH_DATA: MatchOverlayData = {
   teamA: {
     abbr: 'DENT',
     orgName: 'คณะทันตแพทยศาสตร์',
+    logoUrl: '/logos/DENT.png',
     players: ['P. BOONPIM', 'N. NAM'],
     setsWon: 2,
   },
@@ -179,6 +183,7 @@ export const DEFAULT_FIELD_VISIBILITY: FieldVisibility = {
   showTournamentTitle: true,
   showMatchMeta: true,
   showTeamAbbr: true,
+  showOrgLogo: true,
   showPlayerNames: true,
   showSetScore: true,
   showGameScores: true,

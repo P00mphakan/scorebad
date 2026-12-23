@@ -6,11 +6,13 @@ import {
   drawFittedText,
   drawFrostedRect,
   drawMedalBadge,
+  drawOrgLogoCircle,
   drawPill,
   drawShuttlecockIcon,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getTotalPoints,
@@ -155,6 +157,73 @@ function getEntryDisplayName(entry: PodiumWinnerEntry | undefined, fallback: str
 function getEntryPlayersLine(entry: PodiumWinnerEntry | undefined): string {
   if (!entry?.players || entry.players.length === 0) return '';
   return formatPlayerNames(entry.players, 'slash');
+}
+
+/**
+ * Draws a centered team abbreviation with an optional circular org logo right beside it,
+ * matching the CMU Glass Podium reference (`MED [logo]`, `SCI_1 [logo]`, `PHARX_1 [logo]`).
+ */
+function drawNameWithOrgLogo(
+  ctx: CanvasRenderingContext2D,
+  name: string,
+  logoImg: HTMLImageElement | null,
+  cx: number,
+  topY: number,
+  maxWidth: number,
+  baseFontSize: number,
+  minFontSize: number,
+  logoRadius: number,
+  textColor: string,
+  borderColor: string
+): void {
+  const gap = logoImg ? 10 : 0;
+  const logoSpace = logoImg ? logoRadius * 2 + gap : 0;
+  const availTextW = Math.max(40, maxWidth - logoSpace);
+
+  let size = baseFontSize;
+  ctx.font = uiFont(size, 800);
+  let textW = ctx.measureText(name).width;
+  while (textW > availTextW && size > minFontSize) {
+    size -= 1;
+    ctx.font = uiFont(size, 800);
+    textW = ctx.measureText(name).width;
+  }
+
+  let output = name;
+  if (textW > availTextW && output.length > 2) {
+    while (output.length > 1 && ctx.measureText(output + '…').width > availTextW) {
+      output = output.slice(0, -1);
+    }
+    output = output.trimEnd() + '…';
+    textW = ctx.measureText(output).width;
+  }
+
+  const totalW = textW + logoSpace;
+  const startX = cx - totalW / 2;
+  const midY = topY + size * 0.54;
+
+  ctx.fillStyle = textColor;
+  ctx.font = uiFont(size, 800);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(output, startX, midY);
+
+  if (logoImg) {
+    drawOrgLogoCircle(
+      ctx,
+      logoImg,
+      name,
+      startX + textW + gap + logoRadius,
+      midY,
+      logoRadius,
+      {
+        bg: '#FFFFFF',
+        borderColor,
+        borderWidth: 1.6,
+        paddingRatio: 0.14,
+      }
+    );
+  }
 }
 
 export const podiumGlassTemplate: TemplateDefinition = {
@@ -336,17 +405,25 @@ export const podiumGlassTemplate: TemplateDefinition = {
               secondEntry,
               (fallbackRunnerUp.abbr || 'TEAM B').toUpperCase()
             );
-            ctx.fillStyle = textPrimary;
-            drawFittedText(
+            const logoImg = visibility.showOrgLogo
+              ? getLogoImage(
+                  opts,
+                  secondEntry?.logoUrl ?? fallbackRunnerUp.logoUrl,
+                  secondEntry?.abbr ?? fallbackRunnerUp.abbr
+                )
+              : null;
+            drawNameWithOrgLogo(
               ctx,
               name,
+              logoImg,
               cx,
               ly,
               padW,
               40,
               20,
-              (s) => uiFont(s, 800),
-              'center'
+              18,
+              textPrimary,
+              'rgba(226, 232, 240, 0.85)'
             );
             ly += 48;
           }
@@ -427,17 +504,25 @@ export const podiumGlassTemplate: TemplateDefinition = {
               firstEntry,
               (fallbackChampion.abbr || 'TEAM A').toUpperCase()
             );
-            ctx.fillStyle = textPrimary;
-            drawFittedText(
+            const logoImg = visibility.showOrgLogo
+              ? getLogoImage(
+                  opts,
+                  firstEntry?.logoUrl ?? fallbackChampion.logoUrl,
+                  firstEntry?.abbr ?? fallbackChampion.abbr
+                )
+              : null;
+            drawNameWithOrgLogo(
               ctx,
               champName,
+              logoImg,
               cx,
               cy,
               padW,
               46,
               22,
-              (s) => uiFont(s, 800),
-              'center'
+              21,
+              textPrimary,
+              '#F5C542'
             );
             cy += 52;
           }
@@ -572,17 +657,22 @@ export const podiumGlassTemplate: TemplateDefinition = {
             const rowStep = shown.length >= 2 ? 38 : 48;
 
             for (const entry of shown) {
-              ctx.fillStyle = textPrimary;
-              drawFittedText(
+              const entryName = getEntryDisplayName(entry, '3RD');
+              const logoImg = visibility.showOrgLogo
+                ? getLogoImage(opts, entry.logoUrl, entry.abbr)
+                : null;
+              drawNameWithOrgLogo(
                 ctx,
-                getEntryDisplayName(entry, '3RD'),
+                entryName,
+                logoImg,
                 cx,
                 ry,
                 padW,
                 nameSize,
                 18,
-                (s) => uiFont(s, 800),
-                'center'
+                shown.length >= 2 ? 14 : 17,
+                textPrimary,
+                'rgba(230, 172, 118, 0.85)'
               );
               ry += rowStep;
             }

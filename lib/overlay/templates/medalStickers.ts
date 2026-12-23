@@ -5,11 +5,13 @@ import {
   displayFont,
   drawFittedText,
   drawMedalBadge,
+  drawOrgLogoCircle,
   drawPill,
   drawShuttlecockIcon,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getWinningSide,
@@ -232,11 +234,16 @@ function createMedalStickerTemplate(cfg: MedalStickerConfig): TemplateDefinition
     draw(
       ctx: CanvasRenderingContext2D,
       state: OverlayState,
-      _opts?: DrawContextOptions
+      opts?: DrawContextOptions
     ): { width: number; height: number } {
       const layout = computeMedalStickerLayout(state);
       const colors = resolveThemeColors(state.style, state.match);
-      const { style } = state;
+      const { match, visibility, style } = state;
+      const winner = getWinningSide(match);
+      const focusSide = winner === 'B' ? match.teamB : match.teamA;
+      const focusLogo = visibility.showOrgLogo
+        ? getLogoImage(opts, focusSide.logoUrl, focusSide.abbr)
+        : null;
       const cx = WIDTH / 2;
       const maxW = WIDTH - PAD_X * 2;
 
@@ -308,19 +315,49 @@ function createMedalStickerTemplate(cfg: MedalStickerConfig): TemplateDefinition
 
           if (layout.teamLine) {
             curY += 8;
-            ctx.fillStyle = colors.primary;
-            ctx.textBaseline = 'top';
-            drawFittedText(
-              ctx,
-              layout.teamLine,
-              cx,
-              curY,
-              maxW,
-              36,
-              20,
-              (s) => displayFont(s, 800),
-              'center'
-            );
+            if (focusLogo) {
+              const logoR = 17;
+              const gap = 10;
+              const availW = Math.max(80, maxW - (logoR * 2 + gap));
+              let size = 36;
+              ctx.font = displayFont(size, 800);
+              let textW = ctx.measureText(layout.teamLine).width;
+              while (textW > availW && size > 20) {
+                size -= 1;
+                ctx.font = displayFont(size, 800);
+                textW = ctx.measureText(layout.teamLine).width;
+              }
+              const totalW = logoR * 2 + gap + textW;
+              const startX = cx - totalW / 2;
+              const midY = curY + 19;
+
+              drawOrgLogoCircle(ctx, focusLogo, focusSide.abbr, startX + logoR, midY, logoR, {
+                bg: '#FFFFFF',
+                borderColor: cfg.lightHex,
+                borderWidth: 1.6,
+                paddingRatio: 0.14,
+              });
+
+              ctx.fillStyle = colors.primary;
+              ctx.font = displayFont(size, 800);
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(layout.teamLine, startX + logoR * 2 + gap, midY + 1);
+            } else {
+              ctx.fillStyle = colors.primary;
+              ctx.textBaseline = 'top';
+              drawFittedText(
+                ctx,
+                layout.teamLine,
+                cx,
+                curY,
+                maxW,
+                36,
+                20,
+                (s) => displayFont(s, 800),
+                'center'
+              );
+            }
             curY += 38;
           }
 

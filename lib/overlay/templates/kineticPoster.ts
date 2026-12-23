@@ -5,9 +5,11 @@ import {
   displayFont,
   drawFittedText,
   drawMedalBadge,
+  drawOrgLogoCircle,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getWinningSide,
@@ -344,7 +346,7 @@ export const kineticPosterTemplate: TemplateDefinition = {
   draw(
     ctx: CanvasRenderingContext2D,
     state: OverlayState,
-    _opts?: DrawContextOptions
+    opts?: DrawContextOptions
   ): { width: number; height: number } {
     const layout = computeKineticLayout(state);
     const colors = resolveThemeColors(state.style, state.match);
@@ -549,7 +551,27 @@ export const kineticPosterTemplate: TemplateDefinition = {
           if (layout.showTeamAbbr) {
             const abbrA = (match.teamA.abbr || 'TEAM A').toUpperCase();
             const abbrB = (match.teamB.abbr || 'TEAM B').toUpperCase();
+            const logoA = state.visibility.showOrgLogo
+              ? getLogoImage(opts, match.teamA.logoUrl, match.teamA.abbr)
+              : null;
+            const logoB = state.visibility.showOrgLogo
+              ? getLogoImage(opts, match.teamB.logoUrl, match.teamB.abbr)
+              : null;
+            const logoR = 22;
+            const logoGap = 10;
+            const logoTotalW =
+              (logoA ? logoR * 2 + logoGap : 0) + (logoB ? logoR * 2 + logoGap : 0);
             const fullLine = `${abbrA}  vs  ${abbrB}`;
+            const textStartX = logoA ? logoR * 2 + logoGap : 0;
+
+            if (logoA) {
+              drawOrgLogoCircle(ctx, logoA, abbrA, logoR, midY + 34, logoR, {
+                bg: '#FFFFFF',
+                borderColor: colors.accent,
+                borderWidth: 2,
+                paddingRatio: 0.14,
+              });
+            }
 
             // Accent offset shadow outline behind team names
             ctx.textBaseline = 'top';
@@ -557,9 +579,9 @@ export const kineticPosterTemplate: TemplateDefinition = {
             const fitted = drawFittedText(
               ctx,
               fullLine,
-              4,
+              textStartX + 4,
               midY + 4,
-              midMaxW,
+              Math.max(120, midMaxW - logoTotalW),
               68,
               32,
               (s) => displayFont(s, 800, true),
@@ -570,10 +592,30 @@ export const kineticPosterTemplate: TemplateDefinition = {
             ctx.fillStyle = colors.primary;
             ctx.font = displayFont(fitted.size, 800, true);
             ctx.textAlign = 'left';
-            ctx.fillText(fitted.text, 0, midY);
+            ctx.fillText(fitted.text, textStartX, midY);
+
+            if (logoB) {
+              drawOrgLogoCircle(
+                ctx,
+                logoB,
+                abbrB,
+                textStartX + fitted.width + logoGap + logoR,
+                midY + 34,
+                logoR,
+                {
+                  bg: '#FFFFFF',
+                  borderColor: colors.accent,
+                  borderWidth: 2,
+                  paddingRatio: 0.14,
+                }
+              );
+            }
 
             // Small L-bracket accent under right end of matchup
-            const bx = Math.min(midMaxW, fitted.width + 10);
+            const bx = Math.min(
+              midMaxW,
+              textStartX + fitted.width + (logoB ? logoR * 2 + logoGap : 0) + 10
+            );
             ctx.strokeStyle = colors.accent;
             ctx.lineWidth = 4;
             ctx.beginPath();

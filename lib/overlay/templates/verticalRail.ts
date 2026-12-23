@@ -7,10 +7,12 @@ import {
   drawFrostedRect,
   drawHairline,
   drawMedalBadge,
+  drawOrgLogoCircle,
   drawShuttlecockIcon,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getWinningSide,
@@ -240,15 +242,32 @@ export const verticalRailTemplate: TemplateDefinition = {
       const drawEditorialScoreRow = (
         rowY: number,
         abbr: string,
+        logoUrl: string | undefined,
         sets: number,
         isWinner: boolean
       ) => {
+        const logoImg = visibility.showOrgLogo
+          ? getLogoImage(opts, logoUrl, abbr)
+          : null;
+        const logoR = 16;
+        const logoSpace = logoImg ? logoR * 2 + 8 : 0;
+
+        if (logoImg && visibility.showTeamAbbr) {
+          const logoCx = isRight ? contentEnd - logoR : contentStart + logoR;
+          drawOrgLogoCircle(ctx, logoImg, abbr, logoCx, rowY + 40, logoR, {
+            bg: '#FFFFFF',
+            borderColor: hexToRgba(colors.primary, 0.35),
+            borderWidth: 1.5,
+            paddingRatio: 0.14,
+          });
+        }
+
         withDropShadow(
           ctx,
           style.dropShadow,
           () => {
             if (visibility.showTeamAbbr && visibility.showSetScore) {
-              const teamX = isRight ? contentEnd : contentStart;
+              const teamX = isRight ? contentEnd - logoSpace : contentStart + logoSpace;
               const numX = isRight ? contentStart : contentEnd;
               const numAlign: CanvasTextAlign = isRight ? 'left' : 'right';
 
@@ -259,9 +278,9 @@ export const verticalRailTemplate: TemplateDefinition = {
                 abbr.toUpperCase(),
                 teamX,
                 rowY + 40,
-                contentW - 68,
+                Math.max(48, contentW - 68 - logoSpace),
                 82,
-                34,
+                28,
                 (s) => displayFont(s, 800),
                 textAlign
               );
@@ -284,16 +303,17 @@ export const verticalRailTemplate: TemplateDefinition = {
               ctx.textBaseline = 'middle';
               ctx.fillText(String(sets), anchorX, rowY + 40);
             } else {
+              const teamX = isRight ? contentEnd - logoSpace : contentStart + logoSpace;
               ctx.fillStyle = colors.primary;
               ctx.textBaseline = 'middle';
               drawFittedText(
                 ctx,
                 abbr.toUpperCase(),
-                anchorX,
+                teamX,
                 rowY + 40,
-                contentW,
+                Math.max(60, contentW - logoSpace),
                 76,
-                32,
+                28,
                 (s) => displayFont(s, 800),
                 textAlign
               );
@@ -306,12 +326,14 @@ export const verticalRailTemplate: TemplateDefinition = {
       drawEditorialScoreRow(
         curY,
         match.teamA.abbr || 'TEAM A',
+        match.teamA.logoUrl,
         match.teamA.setsWon,
         winner === 'A'
       );
       drawEditorialScoreRow(
         curY + 84,
         match.teamB.abbr || 'TEAM B',
+        match.teamB.logoUrl,
         match.teamB.setsWon,
         winner === 'B'
       );

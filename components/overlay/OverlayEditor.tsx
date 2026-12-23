@@ -16,6 +16,7 @@ import {
 import {
   fetchOverlayMatches,
   getEligiblePodiumForMatch,
+  resolveOrgLogoUrl,
 } from '@/lib/overlay/scorebadService';
 import DesktopSidebar from './DesktopSidebar';
 import SelectMatchStep from './steps/SelectMatchStep';
@@ -145,6 +146,7 @@ export default function OverlayEditor() {
   const [exportOpen, setExportOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [fontsReady, setFontsReady] = useState(0);
+  const [orgLogos, setOrgLogos] = useState<Record<string, HTMLImageElement>>({});
 
   const [photoSource, setPhotoSource] = useState<
     HTMLImageElement | HTMLCanvasElement | null
@@ -153,6 +155,7 @@ export default function OverlayEditor() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const logoCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
   // Compute official Podium eligibility for the currently active match
   const eligiblePodium = useMemo(
@@ -202,6 +205,91 @@ export default function OverlayEditor() {
       }
     };
   }, []);
+
+  // Preload organization/faculty logos for teamA, teamB, and official podium entries
+  useEffect(() => {
+    const entries: Array<{ abbr?: string; url?: string }> = [
+      {
+        abbr: state.match.teamA.abbr,
+        url: state.match.teamA.logoUrl || resolveOrgLogoUrl(state.match.teamA.abbr),
+      },
+      {
+        abbr: state.match.teamB.abbr,
+        url: state.match.teamB.logoUrl || resolveOrgLogoUrl(state.match.teamB.abbr),
+      },
+    ];
+
+    if (eligiblePodium) {
+      for (const list of [
+        eligiblePodium.first,
+        eligiblePodium.second,
+        eligiblePodium.third,
+      ]) {
+        for (const item of list) {
+          entries.push({
+            abbr: item.abbr,
+            url: item.logoUrl || resolveOrgLogoUrl(item.abbr),
+          });
+        }
+      }
+    }
+
+    let active = true;
+    const syncMap = () => {
+      if (!active) return;
+      const next: Record<string, HTMLImageElement> = {};
+      for (const { abbr, url } of entries) {
+        if (!url) continue;
+        const cached = logoCacheRef.current.get(url);
+        if (cached && cached.complete && cached.naturalWidth > 0) {
+          next[url] = cached;
+          if (abbr) {
+            next[abbr] = cached;
+            next[abbr.toUpperCase()] = cached;
+          }
+        }
+      }
+      setOrgLogos(next);
+    };
+
+    const uniqueUrls = new Set<string>();
+    for (const { url } of entries) {
+      if (url) uniqueUrls.add(url);
+    }
+
+    let pendingLoads = false;
+    for (const url of uniqueUrls) {
+      if (logoCacheRef.current.has(url)) continue;
+      pendingLoads = true;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        logoCacheRef.current.set(url, img);
+        syncMap();
+      };
+      img.onerror = () => {
+        // Ignore broken/missing logo URLs gracefully
+      };
+      img.src = url;
+    }
+
+    syncMap();
+    if (!pendingLoads) {
+      return () => {
+        active = false;
+      };
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [
+    state.match.teamA.abbr,
+    state.match.teamA.logoUrl,
+    state.match.teamB.abbr,
+    state.match.teamB.logoUrl,
+    eligiblePodium,
+  ]);
 
   // Ensure Google Fonts (Barlow Condensed, Prompt) are loaded before Canvas redraw
   useEffect(() => {
@@ -480,6 +568,7 @@ export default function OverlayEditor() {
           hasUserPhoto={hasUserPhoto}
           state={effectiveState}
           fontsReady={fontsReady}
+          orgLogos={orgLogos}
           onChangeTransform={handleChangeTransform}
           onUploadClick={handleUploadClick}
         />
@@ -490,6 +579,7 @@ export default function OverlayEditor() {
             <TemplateSheet
               state={effectiveState}
               fontsReady={fontsReady}
+              orgLogos={orgLogos}
               podiumEligible={Boolean(eligiblePodium)}
               onSelectTemplate={handleSelectTemplate}
               onSnapPosition={handleSnapPosition}
@@ -530,6 +620,7 @@ export default function OverlayEditor() {
           open={exportOpen}
           photo={photoSource}
           state={effectiveState}
+          orgLogos={orgLogos}
           onClose={() => setExportOpen(false)}
         />
       </div>

@@ -18,6 +18,7 @@ import type {
 interface TemplateSheetProps {
   state: OverlayState;
   fontsReady: number;
+  orgLogos?: Record<string, HTMLImageElement>;
   podiumEligible: boolean;
   onSelectTemplate: (id: TemplateId) => void;
   onSnapPosition: (snap: SnapPosition) => void;
@@ -36,6 +37,7 @@ function TemplateThumb({
   template,
   state,
   fontsReady,
+  orgLogos,
   selected,
   locked,
   onSelect,
@@ -43,6 +45,7 @@ function TemplateThumb({
   template: TemplateDefinition;
   state: OverlayState;
   fontsReady: number;
+  orgLogos?: Record<string, HTMLImageElement>;
   selected: boolean;
   locked: boolean;
   onSelect: () => void;
@@ -98,9 +101,10 @@ function TemplateThumb({
     drawTemplate(ctx, template.id, previewState, {
       isTransparentExport: true,
       backgroundCanvas: null,
+      orgLogos,
     });
     ctx.restore();
-  }, [template, state, fontsReady]);
+  }, [template, state, fontsReady, orgLogos]);
 
   return (
     <button
@@ -161,6 +165,7 @@ function TemplateThumb({
 export default function TemplateSheet({
   state,
   fontsReady,
+  orgLogos,
   podiumEligible,
   onSelectTemplate,
   onSnapPosition,
@@ -178,6 +183,7 @@ export default function TemplateSheet({
               template={tpl}
               state={state}
               fontsReady={fontsReady}
+              orgLogos={orgLogos}
               selected={state.templateId === tpl.id}
               locked={isLocked}
               onSelect={() => onSelectTemplate(tpl.id)}

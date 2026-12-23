@@ -5,11 +5,13 @@ import {
   drawFittedText,
   drawHairline,
   drawMedalBadge,
+  drawOrgLogoCircle,
   drawShuttlecockIcon,
   fitText,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getWinningSide,
@@ -138,12 +140,18 @@ export const stravaMinimalTemplate: TemplateDefinition = {
   draw(
     ctx: CanvasRenderingContext2D,
     state: OverlayState,
-    _opts?: DrawContextOptions
+    opts?: DrawContextOptions
   ): { width: number; height: number } {
-    const { match, style } = state;
+    const { match, style, visibility } = state;
     const theme = resolveThemeColors(style, match);
     const layout = computeLayout(state);
     const winner = getWinningSide(match);
+    const logoA = visibility.showOrgLogo
+      ? getLogoImage(opts, match.teamA.logoUrl, match.teamA.abbr)
+      : null;
+    const logoB = visibility.showOrgLogo
+      ? getLogoImage(opts, match.teamB.logoUrl, match.teamB.abbr)
+      : null;
 
     const width = LOGICAL_WIDTH;
     const padX = 56;
@@ -273,50 +281,97 @@ export const stravaMinimalTemplate: TemplateDefinition = {
               useAccentWinner && winner === 'B' ? theme.accent : theme.primary;
             ctx.fillText(scoreB, scoreBX, heroMidY + 6);
 
-            // Flanking Team Abbreviations
-            if (layout.hasTeamAbbr) {
-              const teamOffset = totalScoreW / 2 + 56;
-              const maxTeamW = Math.max(120, centerX - teamOffset - padX);
+            // Flanking Team Abbreviations + optional Organization Logos
+            if (layout.hasTeamAbbr || logoA || logoB) {
+              const teamOffset = totalScoreW / 2 + 52;
+              const logoR = 28;
+              const logoGap = 16;
 
-              if (match.teamA.abbr) {
+              // Team A (left of score)
+              if (layout.hasTeamAbbr && match.teamA.abbr) {
+                const maxTeamW = Math.max(
+                  90,
+                  centerX - teamOffset - padX - (logoA ? logoR * 2 + logoGap : 0)
+                );
                 ctx.fillStyle = theme.primary;
-                drawFittedText(
+                const fittedA = drawFittedText(
                   ctx,
                   match.teamA.abbr.toUpperCase(),
                   centerX - teamOffset,
                   heroMidY + 4,
                   maxTeamW,
                   76,
-                  32,
+                  30,
                   (s) => displayFont(s, 700),
                   'right'
                 );
+                if (logoA) {
+                  const logoCx = centerX - teamOffset - fittedA.width - logoGap - logoR;
+                  drawOrgLogoCircle(ctx, logoA, match.teamA.abbr, logoCx, heroMidY + 2, logoR, {
+                    borderColor: theme.hairline,
+                    borderWidth: 2,
+                  });
+                }
+              } else if (logoA) {
+                drawOrgLogoCircle(
+                  ctx,
+                  logoA,
+                  match.teamA.abbr,
+                  centerX - teamOffset - logoR,
+                  heroMidY + 2,
+                  logoR + 4,
+                  { borderColor: theme.hairline, borderWidth: 2 }
+                );
               }
 
-              if (match.teamB.abbr) {
+              // Team B (right of score)
+              if (layout.hasTeamAbbr && match.teamB.abbr) {
+                const maxTeamW = Math.max(
+                  90,
+                  centerX - teamOffset - padX - (logoB ? logoR * 2 + logoGap : 0)
+                );
                 ctx.fillStyle = theme.primary;
-                drawFittedText(
+                const fittedB = drawFittedText(
                   ctx,
                   match.teamB.abbr.toUpperCase(),
                   centerX + teamOffset,
                   heroMidY + 4,
                   maxTeamW,
                   76,
-                  32,
+                  30,
                   (s) => displayFont(s, 700),
                   'left'
+                );
+                if (logoB) {
+                  const logoCx = centerX + teamOffset + fittedB.width + logoGap + logoR;
+                  drawOrgLogoCircle(ctx, logoB, match.teamB.abbr, logoCx, heroMidY + 2, logoR, {
+                    borderColor: theme.hairline,
+                    borderWidth: 2,
+                  });
+                }
+              } else if (logoB) {
+                drawOrgLogoCircle(
+                  ctx,
+                  logoB,
+                  match.teamB.abbr,
+                  centerX + teamOffset + logoR,
+                  heroMidY + 2,
+                  logoR + 4,
+                  { borderColor: theme.hairline, borderWidth: 2 }
                 );
               }
             }
           } else if (layout.hasTeamAbbr) {
-            const maxTeamW = centerX - padX - 48;
+            const logoR = 24;
+            const logoGap = 14;
+            const maxTeamW = centerX - padX - 48 - (logoA || logoB ? logoR * 2 + logoGap : 0);
             ctx.fillStyle = theme.muted;
             ctx.font = uiFont(30, 500);
             ctx.textAlign = 'center';
             ctx.fillText('vs', centerX, heroMidY);
 
             ctx.fillStyle = theme.primary;
-            drawFittedText(
+            const fittedA = drawFittedText(
               ctx,
               match.teamA.abbr.toUpperCase(),
               centerX - 42,
@@ -327,7 +382,18 @@ export const stravaMinimalTemplate: TemplateDefinition = {
               (s) => displayFont(s, 700),
               'right'
             );
-            drawFittedText(
+            if (logoA) {
+              drawOrgLogoCircle(
+                ctx,
+                logoA,
+                match.teamA.abbr,
+                centerX - 42 - fittedA.width - logoGap - logoR,
+                heroMidY,
+                logoR,
+                { borderColor: theme.hairline, borderWidth: 1.5 }
+              );
+            }
+            const fittedB = drawFittedText(
               ctx,
               match.teamB.abbr.toUpperCase(),
               centerX + 42,
@@ -338,6 +404,17 @@ export const stravaMinimalTemplate: TemplateDefinition = {
               (s) => displayFont(s, 700),
               'left'
             );
+            if (logoB) {
+              drawOrgLogoCircle(
+                ctx,
+                logoB,
+                match.teamB.abbr,
+                centerX + 42 + fittedB.width + logoGap + logoR,
+                heroMidY,
+                logoR,
+                { borderColor: theme.hairline, borderWidth: 1.5 }
+              );
+            }
           }
         },
         shadowOpts

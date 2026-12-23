@@ -19,6 +19,7 @@ export interface DrawContextOptions {
   isTransparentExport?: boolean;
   backgroundCanvas?: HTMLCanvasElement | HTMLImageElement | null;
   overlayRectInBg?: { x: number; y: number; w: number; h: number };
+  orgLogos?: Record<string, HTMLImageElement>;
 }
 
 export interface TemplateDefinition {
@@ -1139,4 +1140,123 @@ export function drawFrostedRect(
     ctx.stroke();
     ctx.restore();
   }
+}
+
+// ---------------------------------------------------------------------------
+// Organization / Faculty Logo Helpers
+// ---------------------------------------------------------------------------
+
+export function getLogoImage(
+  opts: DrawContextOptions | undefined,
+  logoUrl?: string,
+  abbr?: string
+): HTMLImageElement | null {
+  const map = opts?.orgLogos;
+  if (!map) return null;
+
+  const tryKey = (key?: string): HTMLImageElement | null => {
+    if (!key) return null;
+    const img = map[key];
+    if (img && img.complete && img.naturalWidth > 0) return img;
+    return null;
+  };
+
+  const byUrl = tryKey(logoUrl);
+  if (byUrl) return byUrl;
+
+  if (abbr) {
+    const trimmed = abbr.trim();
+    const byExact = tryKey(trimmed);
+    if (byExact) return byExact;
+
+    const upper = trimmed.toUpperCase();
+    const byUpper = tryKey(upper);
+    if (byUpper) return byUpper;
+
+    const stripped = upper.replace(/[_\-\s]+\d+$/, '');
+    if (stripped !== upper) {
+      const byStripped = tryKey(stripped);
+      if (byStripped) return byStripped;
+    }
+  }
+
+  return null;
+}
+
+export function drawOrgLogoCircle(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | null,
+  abbr: string,
+  cx: number,
+  cy: number,
+  radius: number,
+  opts?: {
+    bg?: string;
+    borderColor?: string;
+    borderWidth?: number;
+    textColor?: string;
+    paddingRatio?: number;
+  }
+): void {
+  const bg = opts?.bg ?? '#FFFFFF';
+  const borderColor = opts?.borderColor ?? 'rgba(255, 255, 255, 0.45)';
+  const borderWidth = opts?.borderWidth ?? 1.5;
+  const textColor = opts?.textColor ?? '#111111';
+  const paddingRatio = opts?.paddingRatio ?? 0.16;
+
+  ctx.save();
+
+  // Circle background
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = bg;
+  ctx.fill();
+
+  // Clipped image or abbr fallback
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(1, radius - borderWidth * 0.5), 0, Math.PI * 2);
+  ctx.clip();
+
+  if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const maxDim = radius * 2 * (1 - paddingRatio);
+    const aspect = img.naturalWidth / img.naturalHeight;
+    let drawW = maxDim;
+    let drawH = maxDim;
+    if (aspect > 1) {
+      drawH = maxDim / aspect;
+    } else if (aspect < 1) {
+      drawW = maxDim * aspect;
+    }
+    ctx.drawImage(img, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+  } else {
+    const label = (abbr || '').trim().toUpperCase();
+    if (label) {
+      ctx.fillStyle = textColor;
+      ctx.textBaseline = 'middle';
+      drawFittedText(
+        ctx,
+        label,
+        cx,
+        cy + 1,
+        radius * 1.55,
+        Math.round(radius * 0.78),
+        10,
+        (s) => displayFont(s, 800),
+        'center'
+      );
+    }
+  }
+  ctx.restore();
+
+  // Crisp outer ring
+  if (borderWidth > 0 && borderColor) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = borderWidth;
+    ctx.stroke();
+  }
+
+  ctx.restore();
 }

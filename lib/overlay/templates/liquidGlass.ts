@@ -6,12 +6,14 @@ import {
   drawFrostedRect,
   drawLightningIcon,
   drawMedalBadge,
+  drawOrgLogoCircle,
   drawPill,
   drawShuttlecockIcon,
   fitText,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getWinningSide,
@@ -156,10 +158,16 @@ export const liquidGlassTemplate: TemplateDefinition = {
     state: OverlayState,
     opts?: DrawContextOptions
   ): { width: number; height: number } {
-    const { match, style } = state;
+    const { match, style, visibility } = state;
     const theme = resolveThemeColors(style, match);
     const layout = computeLayout(state);
     const winner = getWinningSide(match);
+    const logoA = visibility.showOrgLogo
+      ? getLogoImage(opts, match.teamA.logoUrl, match.teamA.abbr)
+      : null;
+    const logoB = visibility.showOrgLogo
+      ? getLogoImage(opts, match.teamB.logoUrl, match.teamB.abbr)
+      : null;
 
     const width = LOGICAL_WIDTH;
     const { cardX, cardY, cardW, cardH } = layout;
@@ -310,49 +318,103 @@ export const liquidGlassTemplate: TemplateDefinition = {
           useAccentWinner && winner === 'B' ? theme.accent : theme.primary;
         ctx.fillText(scoreB, bx, midY + 6);
 
-        if (layout.hasTeamAbbr) {
-          const offset = span / 2 + 48;
-          const maxTeamW = Math.max(100, cardCenterX - offset - (cardX + padX));
+        if (layout.hasTeamAbbr || logoA || logoB) {
+          const offset = span / 2 + 44;
+          const logoR = 25;
+          const logoGap = 14;
 
-          if (match.teamA.abbr) {
+          if (layout.hasTeamAbbr && match.teamA.abbr) {
+            const maxTeamW = Math.max(
+              80,
+              cardCenterX - offset - (cardX + padX) - (logoA ? logoR * 2 + logoGap : 0)
+            );
             ctx.fillStyle = theme.primary;
-            drawFittedText(
+            const fittedA = drawFittedText(
               ctx,
               match.teamA.abbr.toUpperCase(),
               cardCenterX - offset,
               midY + 4,
               maxTeamW,
               46,
-              22,
+              20,
               (s) => uiFont(s, 600),
               'right'
             );
+            if (logoA) {
+              drawOrgLogoCircle(
+                ctx,
+                logoA,
+                match.teamA.abbr,
+                cardCenterX - offset - fittedA.width - logoGap - logoR,
+                midY + 2,
+                logoR,
+                { borderColor: theme.glassBorder, borderWidth: 1.8 }
+              );
+            }
+          } else if (logoA) {
+            drawOrgLogoCircle(
+              ctx,
+              logoA,
+              match.teamA.abbr,
+              cardCenterX - offset - logoR,
+              midY + 2,
+              logoR + 3,
+              { borderColor: theme.glassBorder, borderWidth: 1.8 }
+            );
           }
 
-          if (match.teamB.abbr) {
+          if (layout.hasTeamAbbr && match.teamB.abbr) {
+            const maxTeamW = Math.max(
+              80,
+              cardCenterX - offset - (cardX + padX) - (logoB ? logoR * 2 + logoGap : 0)
+            );
             ctx.fillStyle = theme.primary;
-            drawFittedText(
+            const fittedB = drawFittedText(
               ctx,
               match.teamB.abbr.toUpperCase(),
               cardCenterX + offset,
               midY + 4,
               maxTeamW,
               46,
-              22,
+              20,
               (s) => uiFont(s, 600),
               'left'
+            );
+            if (logoB) {
+              drawOrgLogoCircle(
+                ctx,
+                logoB,
+                match.teamB.abbr,
+                cardCenterX + offset + fittedB.width + logoGap + logoR,
+                midY + 2,
+                logoR,
+                { borderColor: theme.glassBorder, borderWidth: 1.8 }
+              );
+            }
+          } else if (logoB) {
+            drawOrgLogoCircle(
+              ctx,
+              logoB,
+              match.teamB.abbr,
+              cardCenterX + offset + logoR,
+              midY + 2,
+              logoR + 3,
+              { borderColor: theme.glassBorder, borderWidth: 1.8 }
             );
           }
         }
       } else if (layout.hasTeamAbbr) {
-        const maxTeamW = cardCenterX - (cardX + padX) - 44;
+        const logoR = 22;
+        const logoGap = 12;
+        const maxTeamW =
+          cardCenterX - (cardX + padX) - 44 - (logoA || logoB ? logoR * 2 + logoGap : 0);
         ctx.fillStyle = theme.muted;
         ctx.font = uiFont(28, 400);
         ctx.textAlign = 'center';
         ctx.fillText('vs', cardCenterX, midY);
 
         ctx.fillStyle = theme.primary;
-        drawFittedText(
+        const fittedA = drawFittedText(
           ctx,
           match.teamA.abbr.toUpperCase(),
           cardCenterX - 36,
@@ -363,7 +425,18 @@ export const liquidGlassTemplate: TemplateDefinition = {
           (s) => uiFont(s, 700),
           'right'
         );
-        drawFittedText(
+        if (logoA) {
+          drawOrgLogoCircle(
+            ctx,
+            logoA,
+            match.teamA.abbr,
+            cardCenterX - 36 - fittedA.width - logoGap - logoR,
+            midY,
+            logoR,
+            { borderColor: theme.glassBorder, borderWidth: 1.6 }
+          );
+        }
+        const fittedB = drawFittedText(
           ctx,
           match.teamB.abbr.toUpperCase(),
           cardCenterX + 36,
@@ -374,6 +447,17 @@ export const liquidGlassTemplate: TemplateDefinition = {
           (s) => uiFont(s, 700),
           'left'
         );
+        if (logoB) {
+          drawOrgLogoCircle(
+            ctx,
+            logoB,
+            match.teamB.abbr,
+            cardCenterX + 36 + fittedB.width + logoGap + logoR,
+            midY,
+            logoR,
+            { borderColor: theme.glassBorder, borderWidth: 1.6 }
+          );
+        }
       }
 
       y += heroH;

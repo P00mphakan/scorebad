@@ -7,10 +7,12 @@ import {
   drawFrostedRect,
   drawHairline,
   drawMedalBadge,
+  drawOrgLogoCircle,
   drawShuttlecockIcon,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getWinningSide,
@@ -152,33 +154,54 @@ export const cornerStampTemplate: TemplateDefinition = {
           curY += 22;
         }
 
-        // 2. Bold Single-Line Score: DENT 2 - 1 ENG
+        // 2. Bold Single-Line Score: [logo] DENT 2 - 1 ENG [logo]
         if (layout.showScoreLine) {
           advance(8);
           const lineY = curY + 26;
+          const logoA = visibility.showOrgLogo
+            ? getLogoImage(opts, match.teamA.logoUrl, match.teamA.abbr)
+            : null;
+          const logoB = visibility.showOrgLogo
+            ? getLogoImage(opts, match.teamB.logoUrl, match.teamB.abbr)
+            : null;
+          const logoR = 14;
+          const logoGap = 7;
 
           if (visibility.showTeamAbbr && visibility.showSetScore) {
             const abbrA = (match.teamA.abbr || 'TEAM A').toUpperCase();
             const abbrB = (match.teamB.abbr || 'TEAM B').toUpperCase();
             const scoreA = String(match.teamA.setsWon);
             const scoreB = String(match.teamB.setsWon);
+            const logoOverhead =
+              (logoA ? logoR * 2 + logoGap : 0) + (logoB ? logoR * 2 + logoGap : 0);
+            const availW = Math.max(120, innerW - logoOverhead);
 
             // Compute widths at base size, shrink uniformly if needed
             let size = 46;
             const fullStr = `${abbrA}  ${scoreA} - ${scoreB}  ${abbrB}`;
             ctx.font = displayFont(size, 800);
             let totalW = ctx.measureText(fullStr).width;
-            while (totalW > innerW && size > 24) {
+            while (totalW > availW && size > 20) {
               size -= 2;
               ctx.font = displayFont(size, 800);
               totalW = ctx.measureText(fullStr).width;
+            }
+
+            let x = PAD_X;
+            if (logoA) {
+              drawOrgLogoCircle(ctx, logoA, abbrA, x + logoR, lineY, logoR, {
+                bg: '#FFFFFF',
+                borderColor: colors.glassBorder,
+                borderWidth: 1.2,
+                paddingRatio: 0.14,
+              });
+              x += logoR * 2 + logoGap;
             }
 
             ctx.font = displayFont(size, 800);
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
 
-            let x = PAD_X;
             const drawSeg = (text: string, color: string) => {
               ctx.fillStyle = color;
               ctx.fillText(text, x, lineY);
@@ -190,6 +213,15 @@ export const cornerStampTemplate: TemplateDefinition = {
             drawSeg(' - ', colors.muted);
             drawSeg(scoreB, winner === 'B' ? colors.accent : colors.primary);
             drawSeg(`  ${abbrB}`, colors.primary);
+
+            if (logoB) {
+              drawOrgLogoCircle(ctx, logoB, abbrB, x + logoGap + logoR, lineY, logoR, {
+                bg: '#FFFFFF',
+                borderColor: colors.glassBorder,
+                borderWidth: 1.2,
+                paddingRatio: 0.14,
+              });
+            }
           } else if (visibility.showSetScore) {
             ctx.fillStyle = colors.accent;
             ctx.font = displayFont(48, 800);
@@ -198,19 +230,47 @@ export const cornerStampTemplate: TemplateDefinition = {
             ctx.fillText(`${match.teamA.setsWon} - ${match.teamB.setsWon}`, PAD_X, lineY);
           } else {
             const abbrLine = `${(match.teamA.abbr || 'TEAM A').toUpperCase()}  vs  ${(match.teamB.abbr || 'TEAM B').toUpperCase()}`;
+            let x = PAD_X;
+            if (logoA) {
+              drawOrgLogoCircle(ctx, logoA, match.teamA.abbr, x + logoR, lineY, logoR, {
+                bg: '#FFFFFF',
+                borderColor: colors.glassBorder,
+                borderWidth: 1.2,
+                paddingRatio: 0.14,
+              });
+              x += logoR * 2 + logoGap;
+            }
+            const logoOverhead =
+              (logoA ? logoR * 2 + logoGap : 0) + (logoB ? logoR * 2 + logoGap : 0);
             ctx.fillStyle = colors.primary;
             ctx.textBaseline = 'middle';
-            drawFittedText(
+            const fitted = drawFittedText(
               ctx,
               abbrLine,
-              PAD_X,
+              x,
               lineY,
-              innerW,
+              Math.max(100, innerW - logoOverhead),
               42,
-              22,
+              20,
               (s) => displayFont(s, 800),
               'left'
             );
+            if (logoB) {
+              drawOrgLogoCircle(
+                ctx,
+                logoB,
+                match.teamB.abbr,
+                x + fitted.width + logoGap + logoR,
+                lineY,
+                logoR,
+                {
+                  bg: '#FFFFFF',
+                  borderColor: colors.glassBorder,
+                  borderWidth: 1.2,
+                  paddingRatio: 0.14,
+                }
+              );
+            }
           }
           curY += 50;
         }

@@ -25,6 +25,7 @@ interface ExportModalProps {
   open: boolean;
   photo: HTMLImageElement | HTMLCanvasElement | null;
   state: OverlayState;
+  orgLogos?: Record<string, HTMLImageElement>;
   onClose: () => void;
 }
 
@@ -40,6 +41,7 @@ export default function ExportModal({
   open,
   photo,
   state,
+  orgLogos,
   onClose,
 }: ExportModalProps) {
   const [photoAsset, setPhotoAsset] = useState<PreparedAsset | null>(null);
@@ -75,7 +77,7 @@ export default function ExportModal({
     const timer = window.setTimeout(async () => {
       if (cancelled) return;
       try {
-        const compCanvas = renderCompositeCanvas(photo, state, 2048);
+        const compCanvas = renderCompositeCanvas(photo, state, { orgLogos });
         const compBlob = await canvasToBlob(compCanvas, 'image/jpeg', 0.94);
         if (cancelled) return;
         const compFilename = `${baseFilename}.jpg`;
@@ -92,7 +94,10 @@ export default function ExportModal({
           filename: compFilename,
         });
 
-        const stickerCanvas = renderTransparentStickerCanvas(state, 1600);
+        const stickerCanvas = renderTransparentStickerCanvas(state, {
+          targetWidth: 1600,
+          orgLogos,
+        });
         const stickerBlob = await canvasToBlob(stickerCanvas, 'image/png');
         if (cancelled) return;
         const stickerFilename = `${baseFilename}-sticker.png`;
@@ -120,7 +125,7 @@ export default function ExportModal({
         URL.revokeObjectURL(u);
       }
     };
-  }, [open, photo, state, baseFilename]);
+  }, [open, photo, state, orgLogos, baseFilename]);
 
   useEffect(() => {
     if (!toast) return;
@@ -129,9 +134,6 @@ export default function ExportModal({
   }, [toast]);
 
   if (!open) return null;
-
-  const isInsecureHttp =
-    typeof window !== 'undefined' && window.location.protocol === 'http:';
 
   const handleSavePhoto = async () => {
     if (!photoAsset || exporting) return;
@@ -237,11 +239,6 @@ export default function ExportModal({
               <div className="text-xs font-bold text-purple-900">
                 แตะค้างที่รูปภาพด้านล่าง → เลือก &ldquo;Save to Photos / บันทึกรูปภาพ&rdquo;
               </div>
-              {isInsecureHttp && (
-                <div className="mt-1 text-[10px] text-purple-700/85">
-                  เมื่อขึ้น HTTPS จะกดแชร์ลง Photos ได้ในคลิกเดียว
-                </div>
-              )}
             </div>
 
             <div

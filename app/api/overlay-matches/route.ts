@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { hydrateMatches } from "@/lib/data";
+import { ORG_LOGOS } from "@/lib/logos";
 import { mergeOrgMaps } from "@/lib/orgs";
 import { computeCategoryPodium } from "@/lib/podium-export";
 import { readOrgOverrides, readOverlaysAsync } from "@/lib/store";
@@ -96,6 +97,43 @@ function extractOrgName(
   );
 }
 
+function lookupLogoUrl(
+  rawCode: string | undefined,
+  orgLogos: Record<string, string>
+): string | undefined {
+  const code = (rawCode ?? "").trim();
+  if (!code || code === "-" || code.toUpperCase() === "TBD") return undefined;
+  const direct =
+    orgLogos[code] ??
+    orgLogos[code.toUpperCase()] ??
+    ORG_LOGOS[code] ??
+    ORG_LOGOS[code.toUpperCase()];
+  if (direct) return direct;
+
+  const base = code.replace(/_\d+$/, "");
+  const lowerCode = code.toLowerCase();
+  const lowerBase = base.toLowerCase();
+  for (const [k, v] of Object.entries(orgLogos)) {
+    const lk = k.toLowerCase();
+    if (lk === lowerCode || lk === lowerBase) return v;
+  }
+  for (const [k, v] of Object.entries(ORG_LOGOS)) {
+    const lk = k.toLowerCase();
+    if (lk === lowerCode || lk === lowerBase) return v;
+  }
+  return undefined;
+}
+
+function extractLogoUrl(
+  slot: BracketSlot | null,
+  orgLogos: Record<string, string>
+): string | undefined {
+  if (!slot || slot.isBye) return undefined;
+  return (
+    lookupLogoUrl(slot.org, orgLogos) ?? lookupLogoUrl(slot.name, orgLogos)
+  );
+}
+
 function extractGameScores(match: HydratedMatch): GameScorePair[] {
   if (match.category === "TEAM" && match.rubbers) {
     return match.rubbers
@@ -113,7 +151,8 @@ function extractGameScores(match: HydratedMatch): GameScorePair[] {
 function normalizeMatch(
   match: HydratedMatch,
   orgNames: Record<string, string>,
-  shortNames: Record<string, string>
+  shortNames: Record<string, string>,
+  orgLogos: Record<string, string>
 ): MatchOverlayData {
   const isTeam = match.category === "TEAM";
   const setsA = isTeam
@@ -133,12 +172,14 @@ function normalizeMatch(
     teamA: {
       abbr: extractAbbr(match.teamA, shortNames),
       orgName: extractOrgName(match.teamA, orgNames),
+      logoUrl: extractLogoUrl(match.teamA, orgLogos),
       players: extractPlayers(match.teamA, isTeam),
       setsWon: setsA,
     },
     teamB: {
       abbr: extractAbbr(match.teamB, shortNames),
       orgName: extractOrgName(match.teamB, orgNames),
+      logoUrl: extractLogoUrl(match.teamB, orgLogos),
       players: extractPlayers(match.teamB, isTeam),
       setsWon: setsB,
     },
@@ -199,13 +240,16 @@ function buildPodiumEntry(
   isTeam: boolean,
   orgNames: Record<string, string>,
   shortNames: Record<string, string>,
+  orgLogos: Record<string, string>,
   scoreText?: string
 ): PodiumWinnerEntry {
+  const logoUrl = extractLogoUrl(slot, orgLogos);
   return {
     abbr: isTeam
       ? slot.name?.trim() || extractAbbr(slot, shortNames)
       : extractAbbr(slot, shortNames),
     orgName: extractOrgName(slot, orgNames) || undefined,
+    ...(logoUrl ? { logoUrl } : {}),
     players: extractPlayers(slot, isTeam),
     ...(scoreText ? { scoreText } : {}),
     rank,
@@ -215,7 +259,8 @@ function buildPodiumEntry(
 function buildOfficialPodiums(
   hydrated: HydratedMatch[],
   orgNames: Record<string, string>,
-  shortNames: Record<string, string>
+  shortNames: Record<string, string>,
+  orgLogos: Record<string, string>
 ): Record<string, CategoryPodium> {
   const result: Record<string, CategoryPodium> = {};
   for (const meta of CATEGORIES) {
@@ -227,18 +272,18 @@ function buildOfficialPodiums(
     const finalScoreText = p.finalScore ? `(${p.finalScore})` : undefined;
     if (p.gold && !p.gold.isBye) {
       first.push(
-        buildPodiumEntry(p.gold, 1, meta.isTeam, orgNames, shortNames, finalScoreText)
+        buildPodiumEntry(p.gold, 1, meta.isTeam, orgNames, shortNames, orgLogos, finalScoreText)
       );
     }
     if (p.silver && !p.silver.isBye) {
       second.push(
-        buildPodiumEntry(p.silver, 2, meta.isTeam, orgNames, shortNames, finalScoreText)
+        buildPodiumEntry(p.silver, 2, meta.isTeam, orgNames, shortNames, orgLogos, finalScoreText)
       );
     }
     for (const b of p.bronze) {
       if (b && !b.isBye) {
         third.push(
-          buildPodiumEntry(b, 3, meta.isTeam, orgNames, shortNames)
+          buildPodiumEntry(b, 3, meta.isTeam, orgNames, shortNames, orgLogos)
         );
       }
     }
@@ -268,6 +313,7 @@ export async function GET(req: Request) {
   let hydrated: HydratedMatch[] = [];
   let orgNames: Record<string, string> = { ...ORG_NAMES };
   let shortNames: Record<string, string> = {};
+  let orgLogos: Record<string, string> = { ...ORG_LOGOS };
   let source: "live" | "fallback" = "live";
 
   try {
@@ -278,6 +324,7 @@ export async function GET(req: Request) {
     const maps = mergeOrgMaps(orgOverrides);
     orgNames = maps.names;
     shortNames = maps.shortNames;
+    orgLogos = maps.logos;
     hydrated = hydrateMatches(overlays);
   } catch {
     source = "fallback";
@@ -286,7 +333,7 @@ export async function GET(req: Request) {
 
   const playable = hydrated.filter((m) => m.status !== "bye");
   let normalized = playable
-    .map((m) => normalizeMatch(m, orgNames, shortNames))
+    .map((m) => normalizeMatch(m, orgNames, shortNames, orgLogos))
     .sort((a, b) => sortPriority(a) - sortPriority(b));
 
   if (categoryParam && categoryParam !== "ALL") {
@@ -301,7 +348,7 @@ export async function GET(req: Request) {
     ? normalized.filter((item) => matchesQuery(item, q))
     : normalized;
 
-  const podiums = buildOfficialPodiums(hydrated, orgNames, shortNames);
+  const podiums = buildOfficialPodiums(hydrated, orgNames, shortNames, orgLogos);
 
   return NextResponse.json({
     matches: filtered.slice(0, limit),

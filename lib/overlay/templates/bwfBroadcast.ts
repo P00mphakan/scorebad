@@ -4,11 +4,13 @@ import {
   displayFont,
   drawFittedText,
   drawMedalBadge,
+  drawOrgLogoCircle,
   drawPill,
   drawShuttlecockIcon,
   formatPlayerNames,
   getEffectiveTournamentTitle,
   getExtraStatsItems,
+  getLogoImage,
   getMatchMetaText,
   getMaxSmashText,
   getWinningSide,
@@ -119,12 +121,18 @@ export const bwfBroadcastTemplate: TemplateDefinition = {
   draw(
     ctx: CanvasRenderingContext2D,
     state: OverlayState,
-    _opts?: DrawContextOptions
+    opts?: DrawContextOptions
   ): { width: number; height: number } {
-    const { match, style } = state;
+    const { match, style, visibility } = state;
     const theme = resolveThemeColors(style, match);
     const layout = computeLayout(state);
     const winner = getWinningSide(match);
+    const logoA = visibility.showOrgLogo
+      ? getLogoImage(opts, match.teamA.logoUrl, match.teamA.abbr)
+      : null;
+    const logoB = visibility.showOrgLogo
+      ? getLogoImage(opts, match.teamB.logoUrl, match.teamB.abbr)
+      : null;
 
     const width = LOGICAL_WIDTH;
     const padX = 20;
@@ -376,6 +384,7 @@ export const bwfBroadcastTemplate: TemplateDefinition = {
       xEnd: centerBoxX - 14,
       midY: stripMidY,
       abbr: layout.hasTeamAbbr ? match.teamA.abbr : '',
+      logoImg: logoA,
       players: layout.hasPlayers ? match.teamA.players : [],
       isWinner: winner === 'A',
       theme,
@@ -388,6 +397,7 @@ export const bwfBroadcastTemplate: TemplateDefinition = {
       xEnd: stripRight - 12,
       midY: stripMidY,
       abbr: layout.hasTeamAbbr ? match.teamB.abbr : '',
+      logoImg: logoB,
       players: layout.hasPlayers ? match.teamB.players : [],
       isWinner: winner === 'B',
       theme,
@@ -466,62 +476,109 @@ function drawBroadcastSide(
     xEnd: number;
     midY: number;
     abbr: string;
+    logoImg: HTMLImageElement | null;
     players: string[];
     isWinner: boolean;
     theme: ReturnType<typeof resolveThemeColors>;
   }
 ): void {
-  const { side, xStart, xEnd, midY, abbr, players, isWinner, theme } = cfg;
+  const { side, xStart, xEnd, midY, abbr, logoImg, players, isWinner, theme } = cfg;
   const totalW = Math.max(40, xEnd - xStart);
   const formattedPlayers = formatPlayerNames(players, 'slash').toUpperCase();
   const hasAbbr = Boolean(abbr.trim());
+  const hasLogo = Boolean(logoImg);
   const hasPlayers = formattedPlayers.length > 0;
 
-  if (!hasAbbr && !hasPlayers) return;
+  if (!hasAbbr && !hasPlayers && !hasLogo) return;
 
   const badgeH = 38;
+  const logoR = 19;
+  const logoDia = logoR * 2;
+  const logoGap = hasLogo && hasAbbr ? 8 : 0;
+
   let badgeW = 0;
   if (hasAbbr) {
     ctx.font = displayFont(26, 800);
-    badgeW = Math.max(66, Math.min(104, ctx.measureText(abbr.toUpperCase()).width + 24));
+    badgeW = Math.max(62, Math.min(96, ctx.measureText(abbr.toUpperCase()).width + 20));
   }
 
-  // Draw crisp solid TV-broadcast Team Badge (white pill with dark text in dark mode, dark pill in light mode)
-  if (hasAbbr) {
-    const badgeX =
+  const teamClusterW = (hasLogo ? logoDia : 0) + logoGap + badgeW;
+
+  // Draw Organization Logo Circle + Solid Broadcast Team Badge
+  if (hasLogo || hasAbbr) {
+    const clusterX =
       side === 'left'
         ? hasPlayers
           ? xStart
-          : xEnd - badgeW
+          : xEnd - teamClusterW
         : hasPlayers
-          ? xEnd - badgeW
+          ? xEnd - teamClusterW
           : xStart;
-    const badgeY = midY - badgeH / 2;
 
-    drawPill(ctx, badgeX, badgeY, badgeW, badgeH, {
-      fill: theme.isDarkText ? '#111111' : '#FFFFFF',
-      radius: 7,
-    });
-
-    ctx.fillStyle = theme.isDarkText ? '#FFFFFF' : '#0F172A';
-    drawFittedText(
-      ctx,
-      abbr.toUpperCase(),
-      badgeX + badgeW / 2,
-      midY + 1,
-      badgeW - 12,
-      25,
-      15,
-      (s) => displayFont(s, 800),
-      'center'
-    );
+    if (side === 'left') {
+      let curX = clusterX;
+      if (hasLogo) {
+        drawOrgLogoCircle(ctx, logoImg, abbr, curX + logoR, midY, logoR, {
+          borderColor: theme.glassBorder,
+          borderWidth: 1.4,
+        });
+        curX += logoDia + logoGap;
+      }
+      if (hasAbbr) {
+        const badgeY = midY - badgeH / 2;
+        drawPill(ctx, curX, badgeY, badgeW, badgeH, {
+          fill: theme.isDarkText ? '#111111' : '#FFFFFF',
+          radius: 7,
+        });
+        ctx.fillStyle = theme.isDarkText ? '#FFFFFF' : '#0F172A';
+        drawFittedText(
+          ctx,
+          abbr.toUpperCase(),
+          curX + badgeW / 2,
+          midY + 1,
+          badgeW - 12,
+          25,
+          14,
+          (s) => displayFont(s, 800),
+          'center'
+        );
+      }
+    } else {
+      let curX = clusterX;
+      if (hasAbbr) {
+        const badgeY = midY - badgeH / 2;
+        drawPill(ctx, curX, badgeY, badgeW, badgeH, {
+          fill: theme.isDarkText ? '#111111' : '#FFFFFF',
+          radius: 7,
+        });
+        ctx.fillStyle = theme.isDarkText ? '#FFFFFF' : '#0F172A';
+        drawFittedText(
+          ctx,
+          abbr.toUpperCase(),
+          curX + badgeW / 2,
+          midY + 1,
+          badgeW - 12,
+          25,
+          14,
+          (s) => displayFont(s, 800),
+          'center'
+        );
+        curX += badgeW + logoGap;
+      }
+      if (hasLogo) {
+        drawOrgLogoCircle(ctx, logoImg, abbr, curX + logoR, midY, logoR, {
+          borderColor: theme.glassBorder,
+          borderWidth: 1.4,
+        });
+      }
+    }
   }
 
   // Draw Player Name(s) + glowing Accent Winner Dot
   if (hasPlayers) {
     const dotSpace = isWinner ? 20 : 0;
-    const gap = hasAbbr ? 14 : 0;
-    const maxPlayerW = Math.max(40, totalW - badgeW - gap - dotSpace);
+    const gap = teamClusterW > 0 ? 12 : 0;
+    const maxPlayerW = Math.max(40, totalW - teamClusterW - gap - dotSpace);
 
     if (side === 'left') {
       let textRightX = xEnd;
