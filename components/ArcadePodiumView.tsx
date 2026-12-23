@@ -627,6 +627,7 @@ export default function ArcadePodiumView({
   orgShorts,
   isAdmin = false,
   onJumpToBracket,
+  onCelebrate,
 }: {
   matches: HydratedMatch[];
   orgLogos: Record<string, string>;
@@ -634,6 +635,7 @@ export default function ArcadePodiumView({
   orgShorts: Record<string, string>;
   isAdmin?: boolean;
   onJumpToBracket?: (catId: CategoryId) => void;
+  onCelebrate?: () => void;
 }) {
   const podiums = useMemo(
     () => CATEGORIES.map((meta) => computeCategoryPodium(meta, matches)),
@@ -647,6 +649,11 @@ export default function ArcadePodiumView({
   }, [podiums]);
 
   const [selection, setSelection] = useState<PodiumSelection>(defaultSelection);
+
+  function selectPodium(next: PodiumSelection) {
+    setSelection(next);
+    onCelebrate?.();
+  }
 
   const active = useMemo(
     () =>
@@ -961,7 +968,7 @@ export default function ArcadePodiumView({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <button
             type="button"
-            onClick={() => setSelection("ALL_SUMMARY")}
+            onClick={() => selectPodium("ALL_SUMMARY")}
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-black whitespace-nowrap transition ${
               selection === "ALL_SUMMARY"
                 ? "bg-purple-700 text-white shadow-sm"
@@ -979,7 +986,7 @@ export default function ArcadePodiumView({
               <button
                 key={p.meta.id}
                 type="button"
-                onClick={() => setSelection(p.meta.id)}
+                onClick={() => selectPodium(p.meta.id)}
                 className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-black whitespace-nowrap transition ${
                   isSelected
                     ? "bg-slate-900 text-amber-300 shadow-sm"
@@ -1072,7 +1079,7 @@ export default function ArcadePodiumView({
                     orgLogos={orgLogos}
                     orgNames={orgNames}
                     orgShorts={orgShorts}
-                    onSelect={() => setSelection(p.meta.id)}
+                    onSelect={() => selectPodium(p.meta.id)}
                   />
                 ))}
               </div>
@@ -1571,7 +1578,7 @@ export default function ArcadePodiumView({
               {/* Dedicated Menu: All-Categories Podium Summary */}
               <button
                 type="button"
-                onClick={() => setSelection("ALL_SUMMARY")}
+                onClick={() => selectPodium("ALL_SUMMARY")}
                 className={`relative flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition ${
                   selection === "ALL_SUMMARY"
                     ? "border-purple-500 bg-gradient-to-r from-purple-50 via-[#fffbeb] to-amber-50/70 shadow-sm ring-2 ring-purple-200"
@@ -1608,7 +1615,7 @@ export default function ArcadePodiumView({
                   <button
                     key={p.meta.id}
                     type="button"
-                    onClick={() => setSelection(p.meta.id)}
+                    onClick={() => selectPodium(p.meta.id)}
                     className={`relative flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition ${
                       isSelected
                         ? "border-amber-400 bg-gradient-to-r from-[#fffbeb] to-[#fef3c7]/60 shadow-sm ring-2 ring-amber-200/80"
