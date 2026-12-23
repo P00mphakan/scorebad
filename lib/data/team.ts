@@ -88,7 +88,7 @@ const TEAM_R64: [number, BracketSlot, BracketSlot][] = [
   [29, slot("EDU_1", "EDU"), bye],
   [30, slot("HUMAN_1", "HUMAN"), slot("ENG_2", "ENG")],
   [31, slot("ARCH", "ARCH"), bye],
-  [32, slot("Med", "Med", 2), bye],
+  [32, slot("MED", "MED", 2), bye],
 ];
 
 function buildBracketMatches(): BaseMatchDef[] {

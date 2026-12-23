@@ -458,6 +458,27 @@ export default function BtmsDashboard({
     );
   }, [matches]);
 
+  // Unique athletes count across all individual/doubles categories (deduplicated by normalized name)
+  const uniqueAthletesCount = useMemo(() => {
+    const names = new Set<string>();
+    for (const m of matches) {
+      if (m.roundIndex !== 0 || m.category === "TEAM") continue;
+      for (const s of [m.slotA, m.slotB]) {
+        if (!s || s.isBye || !s.name) continue;
+        const parts = s.name.split("-");
+        for (const raw of parts) {
+          const clean = raw
+            .replace(/\([^)]*\)/g, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .toLowerCase();
+          if (clean.length >= 2) names.add(clean);
+        }
+      }
+    }
+    return names.size;
+  }, [matches]);
+
   // Organizations directory
   const orgDirectory = useMemo(() => {
     const map = new Map<
@@ -1367,7 +1388,9 @@ export default function BtmsDashboard({
                 <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center md:self-center">
                   <div className="flex items-center gap-3 rounded-2xl border border-white/20 bg-white/10 p-3 backdrop-blur">
                     <div>
-                      <p className="text-sm font-black">{orgDirectory.length} หน่วยงานเข้าร่วม</p>
+                      <p className="text-sm font-black">
+                        {orgDirectory.length} หน่วยงาน · {uniqueAthletesCount} นักกีฬา
+                      </p>
                       <p className="text-xs text-purple-100">
                         {Object.keys(ORG_LOGOS).length - 2} โลโก้ทางการ · 9 ประเภท
                       </p>
