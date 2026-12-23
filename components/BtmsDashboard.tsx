@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Activity,
   CalendarDays,
+  Camera,
   Check,
   ClipboardList,
   Clock3,
@@ -1185,6 +1186,19 @@ export default function BtmsDashboard({
                     {label}
                   </button>
                 ))}
+                <Link
+                  href="/overlay"
+                  onClick={() => setMobileMenu(false)}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-lime-300/25 bg-gradient-to-r from-purple-600/80 to-indigo-600/80 px-3.5 py-2.5 text-sm font-semibold text-white shadow-md shadow-purple-950/30 transition hover:from-purple-500 hover:to-indigo-500"
+                >
+                  <span className="flex items-center gap-3">
+                    <Camera className="h-4 w-4 shrink-0 text-lime-300" />
+                    แต่งรูปแชร์สกอร์
+                  </span>
+                  <span className="rounded-full bg-lime-300 px-1.5 py-0.5 text-[10px] font-black leading-none text-slate-900">
+                    NEW
+                  </span>
+                </Link>
               </div>
             </div>
 
