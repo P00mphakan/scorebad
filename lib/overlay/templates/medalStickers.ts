@@ -239,10 +239,11 @@ function createMedalStickerTemplate(cfg: MedalStickerConfig): TemplateDefinition
       const layout = computeMedalStickerLayout(state);
       const colors = resolveThemeColors(state.style, state.match);
       const { match, visibility, style } = state;
-      const winner = getWinningSide(match);
-      const focusSide = winner === 'B' ? match.teamB : match.teamA;
-      const focusLogo = visibility.showOrgLogo
-        ? getLogoImage(opts, focusSide.logoUrl, focusSide.abbr)
+      const logoA = visibility.showOrgLogo
+        ? getLogoImage(opts, match.teamA.logoUrl, match.teamA.abbr)
+        : null;
+      const logoB = visibility.showOrgLogo
+        ? getLogoImage(opts, match.teamB.logoUrl, match.teamB.abbr)
         : null;
       const cx = WIDTH / 2;
       const maxW = WIDTH - PAD_X * 2;
@@ -315,10 +316,15 @@ function createMedalStickerTemplate(cfg: MedalStickerConfig): TemplateDefinition
 
           if (layout.teamLine) {
             curY += 8;
-            if (focusLogo) {
+            const hasBothTeams = visibility.showTeamAbbr && Boolean(match.teamA.abbr && match.teamB.abbr);
+            const leftLogo = hasBothTeams ? logoA : (logoA ?? logoB);
+            const rightLogo = hasBothTeams ? logoB : null;
+            if (leftLogo || rightLogo) {
               const logoR = 17;
               const gap = 10;
-              const availW = Math.max(80, maxW - (logoR * 2 + gap));
+              const leftSpace = leftLogo ? logoR * 2 + gap : 0;
+              const rightSpace = rightLogo ? logoR * 2 + gap : 0;
+              const availW = Math.max(80, maxW - leftSpace - rightSpace);
               let size = 36;
               ctx.font = displayFont(size, 800);
               let textW = ctx.measureText(layout.teamLine).width;
@@ -327,22 +333,41 @@ function createMedalStickerTemplate(cfg: MedalStickerConfig): TemplateDefinition
                 ctx.font = displayFont(size, 800);
                 textW = ctx.measureText(layout.teamLine).width;
               }
-              const totalW = logoR * 2 + gap + textW;
+              const totalW = leftSpace + textW + rightSpace;
               const startX = cx - totalW / 2;
               const midY = curY + 19;
 
-              drawOrgLogoCircle(ctx, focusLogo, focusSide.abbr, startX + logoR, midY, logoR, {
-                bg: '#FFFFFF',
-                borderColor: cfg.lightHex,
-                borderWidth: 1.6,
-                paddingRatio: 0.14,
-              });
+              if (leftLogo) {
+                drawOrgLogoCircle(ctx, leftLogo, match.teamA.abbr, startX + logoR, midY, logoR, {
+                  bg: '#FFFFFF',
+                  borderColor: cfg.lightHex,
+                  borderWidth: 1.6,
+                  paddingRatio: 0.14,
+                });
+              }
 
               ctx.fillStyle = colors.primary;
               ctx.font = displayFont(size, 800);
               ctx.textAlign = 'left';
               ctx.textBaseline = 'middle';
-              ctx.fillText(layout.teamLine, startX + logoR * 2 + gap, midY + 1);
+              ctx.fillText(layout.teamLine, startX + leftSpace, midY + 1);
+
+              if (rightLogo) {
+                drawOrgLogoCircle(
+                  ctx,
+                  rightLogo,
+                  match.teamB.abbr,
+                  startX + leftSpace + textW + gap + logoR,
+                  midY,
+                  logoR,
+                  {
+                    bg: '#FFFFFF',
+                    borderColor: cfg.lightHex,
+                    borderWidth: 1.6,
+                    paddingRatio: 0.14,
+                  }
+                );
+              }
             } else {
               ctx.fillStyle = colors.primary;
               ctx.textBaseline = 'top';

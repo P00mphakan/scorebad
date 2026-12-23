@@ -369,11 +369,11 @@ export const podiumGlassTemplate: TemplateDefinition = {
     drawFrostedRect(ctx, 0, sideCardY, SIDE_CARD_W, layout.sideCardH, {
       radius: 26,
       fillColor: colors.isDarkText
-        ? 'rgba(226, 232, 240, 0.62)'
-        : 'rgba(138, 154, 174, 0.34)',
+        ? 'rgba(226, 232, 240, 0.72)'
+        : 'rgba(28, 38, 54, 0.56)',
       transparentFillColor: colors.isDarkText
-        ? 'rgba(226, 232, 240, 0.80)'
-        : 'rgba(120, 136, 156, 0.58)',
+        ? 'rgba(226, 232, 240, 0.86)'
+        : 'rgba(38, 50, 68, 0.74)',
       borderColor: colors.isDarkText
         ? 'rgba(100, 116, 139, 0.45)'
         : 'rgba(226, 232, 240, 0.62)',
@@ -466,11 +466,11 @@ export const podiumGlassTemplate: TemplateDefinition = {
     drawFrostedRect(ctx, centerCardX, centerCardY, CENTER_CARD_W, layout.centerCardH, {
       radius: 28,
       fillColor: colors.isDarkText
-        ? 'rgba(254, 243, 199, 0.72)'
-        : 'rgba(186, 152, 48, 0.36)',
+        ? 'rgba(254, 243, 199, 0.80)'
+        : 'rgba(72, 54, 16, 0.58)',
       transparentFillColor: colors.isDarkText
-        ? 'rgba(254, 243, 199, 0.88)'
-        : 'rgba(176, 140, 42, 0.64)',
+        ? 'rgba(254, 243, 199, 0.90)'
+        : 'rgba(92, 70, 20, 0.76)',
       borderColor: '#F5C542',
       borderWidth: 2.2,
       highlightColor: 'rgba(255, 244, 184, 0.32)',
@@ -600,7 +600,7 @@ export const podiumGlassTemplate: TemplateDefinition = {
       ctx.shadowColor = 'rgba(245, 197, 66, 0.55)';
       ctx.shadowBlur = 12;
       drawPill(ctx, pillX, pillY, pillW, pillH, {
-        fill: hexToRgba('#D4A017', 0.48),
+        fill: hexToRgba('#B8860B', 0.78),
         stroke: '#FFE082',
         lineWidth: 1.8,
         radius: 20,
@@ -618,11 +618,11 @@ export const podiumGlassTemplate: TemplateDefinition = {
     drawFrostedRect(ctx, rightCardX, sideCardY, SIDE_CARD_W, layout.sideCardH, {
       radius: 26,
       fillColor: colors.isDarkText
-        ? 'rgba(254, 215, 170, 0.56)'
-        : 'rgba(156, 112, 74, 0.34)',
+        ? 'rgba(254, 215, 170, 0.70)'
+        : 'rgba(64, 42, 26, 0.56)',
       transparentFillColor: colors.isDarkText
-        ? 'rgba(254, 215, 170, 0.78)'
-        : 'rgba(142, 98, 62, 0.58)',
+        ? 'rgba(254, 215, 170, 0.84)'
+        : 'rgba(82, 54, 34, 0.74)',
       borderColor: colors.isDarkText
         ? 'rgba(180, 83, 9, 0.42)'
         : 'rgba(230, 172, 118, 0.65)',
