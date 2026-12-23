@@ -2,15 +2,16 @@ import Link from "next/link";
 import { Lock } from "lucide-react";
 import DayPlayAdmin from "@/components/DayPlayAdmin";
 import { getServerSession } from "@/lib/auth";
-import { hydrateMatches } from "@/lib/data";
+import { isAdmin } from "@/lib/roles";
+import { loadMatches, loadSeason } from "@/lib/season";
 import { mergeOrgMaps } from "@/lib/orgs";
-import { readCheckins, readCourts, readOrgOverrides, readOverlaysAsync } from "@/lib/store";
+import { readCheckins, readCourts, readOrgOverrides } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export default async function DayPlayPage() {
   const user = await getServerSession();
-  if (!user || user.role !== "admin") {
+  if (!user || !isAdmin(user.role)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f4f7fc] p-4">
         <div className="max-w-md rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-lg">
@@ -42,13 +43,13 @@ export default async function DayPlayPage() {
     );
   }
 
-  const [overlays, checkins, orgOverrides, courts] = await Promise.all([
-    readOverlaysAsync(),
-    readCheckins(),
+  const season = await loadSeason();
+  const [matches, checkins, orgOverrides, courts] = await Promise.all([
+    loadMatches(season),
+    readCheckins(season.id),
     readOrgOverrides(),
     readCourts(),
   ]);
-  const matches = hydrateMatches(overlays);
   const { logos } = mergeOrgMaps(orgOverrides);
 
   return (

@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
+import { isAdmin } from "@/lib/roles";
 import { readImportJobs, saveImportJobs } from "@/lib/store";
 
 export async function POST(req: Request) {
   const user = await getServerSession();
-  if (!user || user.role !== "admin") {
+  if (!user || !isAdmin(user.role)) {
     return NextResponse.json({ error: "เฉพาะ Admin เท่านั้น" }, { status: 403 });
   }
 

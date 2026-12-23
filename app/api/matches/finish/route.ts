@@ -1,7 +1,9 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
-import { BASE_MATCH_MAP, hydrateMatches } from "@/lib/data";
+import { isStaff } from "@/lib/roles";
+import { hydrateMatches } from "@/lib/data";
+import { loadSeason } from "@/lib/season";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { appendScoreEvent, readOverlaysAsync, writeOverlayAsync } from "@/lib/store";
 
@@ -13,9 +15,9 @@ export async function POST(req: Request) {
       { status: 401 }
     );
   }
-  if (user.role === "pending") {
+  if (!isStaff(user.role)) {
     return NextResponse.json(
-      { error: "บัญชีของคุณยังรออนุมัติสิทธิ์จากผู้ดูแลระบบ (Admin)" },
+      { error: "เฉพาะเจ้าหน้าที่และ Admin เท่านั้นที่บันทึกผลได้" },
       { status: 403 }
     );
   }
@@ -29,11 +31,15 @@ export async function POST(req: Request) {
     court?: number | null;
   };
 
-  if (!body.matchId || !BASE_MATCH_MAP.has(body.matchId)) {
+  const season = await loadSeason();
+  if (season.tournament.status !== "active") {
+    return NextResponse.json({ error: "ปีการแข่งขันนี้ปิดแล้ว แก้ไขผลไม่ได้" }, { status: 409 });
+  }
+  if (!body.matchId || !season.baseMap.has(body.matchId)) {
     return NextResponse.json({ error: "ไม่พบรหัสแมตช์" }, { status: 404 });
   }
 
-  const overlays = await readOverlaysAsync();
+  const overlays = await readOverlaysAsync(season.id);
   const prev = overlays[body.matchId];
   const currentVersion = prev?.version ?? 0;
 
@@ -51,7 +57,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const base = BASE_MATCH_MAP.get(body.matchId)!;
+  const base = season.baseMap.get(body.matchId)!;
 
   // Retroactive edit impact check: warn/block if downstream match already started/finished
   if (base.nextMatchId) {
@@ -103,7 +109,7 @@ export async function POST(req: Request) {
   const winner: "A" | "B" = sA > sB ? "A" : "B";
   const targetCourt = body.court !== undefined ? body.court : prev?.court ?? null;
 
-  const nextOverlays = await writeOverlayAsync(body.matchId, {
+  const nextOverlays = await writeOverlayAsync(season.id, body.matchId, {
     status: "finished",
     scoreA: sA,
     scoreB: sB,
@@ -115,7 +121,7 @@ export async function POST(req: Request) {
     updatedBy: user.username,
   });
 
-  await appendScoreEvent({
+  await appendScoreEvent(season.id, {
     id: crypto.randomUUID(),
     matchId: body.matchId,
     action: "finish",
@@ -131,7 +137,7 @@ export async function POST(req: Request) {
 
   publishRealtimeEvent({
     type: "match_finished",
-    tournamentId: "cmu-badminton-2569",
+    tournamentId: season.id,
     matchId: body.matchId,
     court: targetCourt,
     version: nextVersion,
@@ -140,7 +146,7 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     version: nextVersion,
-    matches: hydrateMatches(nextOverlays),
+    matches: hydrateMatches(nextOverlays, season.base),
     advancedTo: base.nextMatchId ?? null,
   });
 }

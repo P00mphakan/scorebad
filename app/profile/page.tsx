@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import ProfileEditor from "@/components/ProfileEditor";
-import { getServerSession } from "@/lib/auth";
+import { getServerSession, isPasswordLoginEnabled } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -9,5 +9,10 @@ export default async function ProfilePage() {
   if (!user) {
     redirect("/login");
   }
-  return <ProfileEditor initialUser={user} />;
+  return (
+    <ProfileEditor
+      initialUser={user}
+      canChangePassword={isPasswordLoginEnabled() && Boolean(user.hasPassword)}
+    />
+  );
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   getSessionCookieOptions,
+  isPasswordLoginEnabled,
   SESSION_COOKIE_NAME,
   signSessionToken,
   verifyCredentials,
@@ -8,6 +9,12 @@ import {
 import { checkRateLimit, verifySameOrigin } from "@/lib/security";
 
 export async function POST(req: Request) {
+  if (!isPasswordLoginEnabled()) {
+    return NextResponse.json(
+      { error: "ปิดการใช้รหัสผ่านแล้ว กรุณาเข้าสู่ระบบด้วย CMU Account" },
+      { status: 403 }
+    );
+  }
   const csrf = verifySameOrigin(req);
   if (csrf) return csrf;
   const limited = checkRateLimit(req, "auth_login", 12, 5 * 60 * 1000);

@@ -1,25 +1,15 @@
-export type CategoryId =
-  | "TEAM"
-  | "MD"
-  | "MD35"
-  | "OPEN"
-  | "WD"
-  | "WD40"
-  | "XD"
-  | "XD35"
-  | "XD40";
+export type RubberType = "MD" | "WD" | "XD";
+
+export type CategoryId = "TEAM" | "OPEN" | RubberType | `${RubberType}${35 | 40 | 45 | 50 | 55}`;
 
 export type CategoryMeta = {
   id: CategoryId;
   name: string;
   shortName: string;
   description: string;
-  drawSize: number;
-  totalMatches: number;
   isTeam: boolean;
+  minAge?: number; // every player, counted by birth year
 };
-
-export type RubberType = "MD" | "WD" | "XD";
 
 export type RubberScore = {
   type: RubberType;
@@ -52,6 +42,7 @@ export type BracketSlot = {
   org: string;
   seed?: number;
   isBye?: boolean;
+  players?: string[]; // names from the submitted roster; the whole squad for a team
 };
 
 export type MatchSchedule = {
@@ -97,6 +88,10 @@ export type CheckinDayGate = {
   updatedBy?: string;
 };
 
+/** When matches may be played: first and last start time per day, and minutes per match. */
+export type PlayBlock = { start: string; end: string; minutes: number; courts: number };
+export type PlaySettings = Record<"team" | "pair", PlayBlock & { dates: string[] }>;
+
 export type TournamentRecord = {
   id: string;
   name: string;
@@ -104,6 +99,10 @@ export type TournamentRecord = {
   status: "active" | "archived" | "draft";
   teamDates: string[];
   pairDates: string[];
+  entryCloseByOrg?: Record<string, string>; // later deadlines given to single organizations
+  play?: Record<"team" | "pair", PlayBlock>;
+  entryOpenAt?: string; // ISO; managers can edit and submit rosters between these two
+  entryCloseAt?: string;
   checkinDisplayMode?: CheckinDisplayMode; // default "day_play"
   createdAt: string;
   archivedAt?: string;
@@ -146,7 +145,11 @@ export type HydratedMatch = BaseMatchDef & {
   updatedBy?: string;
 };
 
-export type UserRole = "admin" | "referee" | "pending";
+// See lib/roles.ts for labels and permissions
+export type UserRole = "superadmin" | "admin" | "referee" | "manager" | "pending";
+
+export type StaffDuty = "referee" | "team_check" | "manager";
+export type StaffRequest = { duty: StaffDuty; at: string; org?: string }; // org only for "manager"
 
 export type SessionUser = {
   username: string;
@@ -156,6 +159,12 @@ export type SessionUser = {
   organization?: string;
   phone?: string;
   assignedCourts?: number[];
+  cmuAccount?: string; // verified by CMU OAuth or linked by an admin; never self-editable
+  cmuName?: string; // full name from CMU at the last sign-in; never editable, identifies players
+  playerName?: string; // name in the draw an admin linked to cmuAccount, when CMU's differs
+  hasPassword?: boolean;
+  managedOrg?: string; // organization a team manager is appointed to; never self-editable
+  staffRequest?: StaffRequest; // waiting for approval
 };
 
 export type ScoreEventLog = {
@@ -214,15 +223,23 @@ export type ImportPreviewJob = {
 };
 
 export const CATEGORIES: CategoryMeta[] = [
-  { id: "TEAM", name: "ประเภททีม", shortName: "TEAM", description: "ชายคู่ · หญิงคู่ · คู่ผสม (ชนะ 2 ใน 3 คู่)", drawSize: 64, totalMatches: 63, isTeam: true },
-  { id: "MD", name: "ชายคู่ ทั่วไป", shortName: "MD", description: "ประเภทชายคู่ ไม่จำกัดอายุ", drawSize: 32, totalMatches: 31, isTeam: false },
-  { id: "WD", name: "หญิงคู่ ทั่วไป", shortName: "WD", description: "ประเภทหญิงคู่ ไม่จำกัดอายุ", drawSize: 32, totalMatches: 31, isTeam: false },
-  { id: "XD", name: "คู่ผสม ทั่วไป", shortName: "XD", description: "ประเภทคู่ผสม ไม่จำกัดอายุ", drawSize: 64, totalMatches: 63, isTeam: false },
-  { id: "MD35", name: "ชายคู่ 35+", shortName: "MD35", description: "ประเภทชายคู่ รุ่นอายุ 35 ปีขึ้นไป", drawSize: 16, totalMatches: 15, isTeam: false },
-  { id: "XD35", name: "คู่ผสม 35+", shortName: "XD35", description: "ประเภทคู่ผสม รุ่นอายุ 35 ปีขึ้นไป", drawSize: 8, totalMatches: 7, isTeam: false },
-  { id: "WD40", name: "หญิงคู่ 40+", shortName: "WD40", description: "ประเภทหญิงคู่ รุ่นอายุ 40 ปีขึ้นไป", drawSize: 16, totalMatches: 15, isTeam: false },
-  { id: "XD40", name: "คู่ผสม 40+", shortName: "XD40", description: "ประเภทคู่ผสม รุ่นอายุ 40 ปีขึ้นไป", drawSize: 16, totalMatches: 15, isTeam: false },
-  { id: "OPEN", name: "ประเภท Open", shortName: "OPEN", description: "คู่ผสม/ชายคู่ รุ่น Open", drawSize: 16, totalMatches: 15, isTeam: false },
+  { id: "TEAM", name: "ประเภททีม", shortName: "TEAM", description: "ชายคู่ · หญิงคู่ · คู่ผสม (ชนะ 2 ใน 3 คู่)", isTeam: true },
+  { id: "MD", name: "ชายคู่ ทั่วไป", shortName: "MD", description: "ประเภทชายคู่ ไม่จำกัดอายุ", isTeam: false },
+  { id: "WD", name: "หญิงคู่ ทั่วไป", shortName: "WD", description: "ประเภทหญิงคู่ ไม่จำกัดอายุ", isTeam: false },
+  { id: "XD", name: "คู่ผสม ทั่วไป", shortName: "XD", description: "ประเภทคู่ผสม ไม่จำกัดอายุ", isTeam: false },
+  ...([35, 40, 45, 50, 55] as const).flatMap((age) =>
+    ([["MD", "ชายคู่"], ["WD", "หญิงคู่"], ["XD", "คู่ผสม"]] as const).map(
+      ([type, label]): CategoryMeta => ({
+        id: `${type}${age}`,
+        name: `${label} ${age}+`,
+        shortName: `${type}${age}`,
+        description: `ประเภท${label} รุ่นอายุ ${age} ปีขึ้นไป`,
+        isTeam: false,
+        minAge: age,
+      })
+    )
+  ),
+  { id: "OPEN", name: "ประเภท Open", shortName: "OPEN", description: "คู่ผสม/ชายคู่ รุ่น Open", isTeam: false },
 ];
 
 export const DEFAULT_RUBBERS: RubberScore[] = [
@@ -251,7 +268,7 @@ export const ORG_NAMES: Record<string, string> = {
   ENG: "คณะวิศวกรรมศาสตร์",
   EDU: "คณะศึกษาศาสตร์",
   AMS: "คณะเทคนิคการแพทย์",
-  LE: "คณะนิติศาสตร์",
+  LE: "วิทยาลัยการศึกษาตลอดชีวิต",
   ICDI: "วิทยาลัยนานาชาตินวัตกรรมดิจิทัล",
   AGRO: "คณะอุตสาหกรรมเกษตร",
   FON: "คณะพยาบาลศาสตร์",
@@ -260,6 +277,17 @@ export const ORG_NAMES: Record<string, string> = {
   Med: "คณะแพทยศาสตร์",
   MED: "คณะแพทยศาสตร์",
   REG: "สำนักทะเบียนและประมวลผล",
-  ACCL: "คณะการสื่อสารมวลชน",
   MC: "คณะการสื่อสารมวลชน",
+  ACCL: "สำนักส่งเสริมศิลปวัฒนธรรมและล้านนาสร้างสรรค์",
+  CMUL: "สำนักหอสมุด",
+  EQD: "สำนักพัฒนาคุณภาพการศึกษา",
+  ERDI: "สถาบันวิจัยและพัฒนาพลังงานนครพิงค์",
+  FIN: "ศูนย์นวัตกรรมอาหารและบรรจุภัณฑ์",
+  "Pol-Sci": "คณะรัฐศาสตร์",
+  Uniserv: "สำนักบริการวิชาการ",
 };
+
+/** Organizations to choose from. "Med" is an alternate code of MED in the 2569 draw. */
+export const ORG_OPTIONS = Object.entries(ORG_NAMES)
+  .filter(([code]) => code !== "Med")
+  .sort(([a], [b]) => a.localeCompare(b));

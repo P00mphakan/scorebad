@@ -25,6 +25,7 @@ export default function DisplayScreen({
   const [availableCourts, setAvailableCourts] = useState<CourtConfig[]>([]);
   const [connected, setConnected] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<string>("");
+  const [year, setYear] = useState("");
   const [clock, setClock] = useState<string>("");
 
   function applyInstantMatchPatch(updatedMatch?: HydratedMatch) {
@@ -57,9 +58,11 @@ export default function DisplayScreen({
         courts: CourtLiveData[];
         availableCourts?: CourtConfig[];
         updatedAt: string;
+        year?: string;
       };
       setCourts(data.courts);
       if (data.availableCourts) setAvailableCourts(data.availableCourts);
+      setYear(data.year ?? "");
       setLastUpdated(new Date(data.updatedAt).toLocaleTimeString("th-TH"));
       setConnected(true);
     } catch {
@@ -149,7 +152,7 @@ export default function DisplayScreen({
                 TV DISPLAY MODE · {currentCourtLabel}
               </span>
             </div>
-            <h1 className="text-xl font-black md:text-2xl">CMU Badminton 2569</h1>
+            <h1 className="text-xl font-black md:text-2xl">CMU Badminton {year}</h1>
           </div>
         </div>
 

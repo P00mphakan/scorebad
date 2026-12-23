@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { hydrateMatches } from "@/lib/data";
-import { readOverlaysAsync } from "@/lib/store";
+import { loadMatches, loadSeason } from "@/lib/season";
 import { CATEGORIES, type CategoryId } from "@/lib/types";
 
 export async function GET(req: Request) {
@@ -10,7 +9,7 @@ export async function GET(req: Request) {
   if (!meta) {
     return NextResponse.json({ error: "ไม่พบประเภทการแข่งขัน" }, { status: 404 });
   }
-  const all = hydrateMatches(await readOverlaysAsync());
+  const all = await loadMatches(await loadSeason());
   const matches = all.filter((m) => m.category === category);
   return NextResponse.json({ category: meta, matches });
 }

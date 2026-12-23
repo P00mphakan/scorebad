@@ -1,21 +1,21 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
+import { evaluateCheckinGate, getBangkokNowParts } from "@/lib/checkin-gate";
 import { publishRealtimeEvent } from "@/lib/realtime";
-import {
-  getActiveCheckinDisplayMode,
-  readCheckinGates,
-  readCheckins,
-  writeCheckin,
-} from "@/lib/store";
+import { isStaff } from "@/lib/roles";
+import { loadMatches, loadSeason } from "@/lib/season";
+import { verifySameOrigin } from "@/lib/security";
+import { readCheckinGates, readCheckins, writeCheckin } from "@/lib/store";
+import { getTeamEntries } from "@/lib/team-entries";
 import type { CategoryId, CheckinRecord, RubberType } from "@/lib/types";
 
-async function requireAdmin() {
+async function requireStaff() {
   const user = await getServerSession();
   if (!user) return { error: NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 }) };
-  if (user.role !== "admin") {
+  if (!isStaff(user.role)) {
     return {
       error: NextResponse.json(
-        { error: "ระบบรายงานตัวนักกีฬาเข้าใช้งานได้เฉพาะ Admin เท่านั้น" },
+        { error: "ระบบรายงานตัวนักกีฬาเข้าใช้งานได้เฉพาะเจ้าหน้าที่และ Admin เท่านั้น" },
         { status: 403 }
       ),
     };
@@ -24,21 +24,23 @@ async function requireAdmin() {
 }
 
 export async function GET() {
-  const auth = await requireAdmin();
+  const auth = await requireStaff();
   if ("error" in auth) return auth.error;
-  const [checkins, checkinDisplayMode, checkinGates] = await Promise.all([
-    readCheckins(),
-    getActiveCheckinDisplayMode(),
-    readCheckinGates(),
-  ]);
+  const { id, tournament } = await loadSeason();
+  const [checkins, checkinGates] = await Promise.all([readCheckins(id), readCheckinGates()]);
+  const checkinDisplayMode = tournament.checkinDisplayMode ?? "day_play";
   return NextResponse.json({ checkins, checkinDisplayMode, checkinGates });
 }
 
 export async function POST(req: Request) {
-  const auth = await requireAdmin();
+  const csrf = verifySameOrigin(req);
+  if (csrf) return csrf;
+  const session = await getServerSession();
+  const isManager = session?.role === "manager" && Boolean(session.managedOrg);
+  const auth = isManager ? { user: session! } : await requireStaff();
   if ("error" in auth) return auth.error;
 
-  const body = (await req.json()) as {
+  let body = (await req.json()) as {
     key?: string;
     category?: CategoryId;
     entryName?: string;
@@ -50,11 +52,39 @@ export async function POST(req: Request) {
     note?: string;
   };
 
+  const season = await loadSeason();
+
+  // Managers check in their own organization on match day while check-in is open.
+  // Entry details come from the draw, never from the request.
+  if (isManager) {
+    const today = getBangkokNowParts().thaiDateStr;
+    const gate = evaluateCheckinGate(today, await readCheckinGates());
+    if (!gate.isOpen) {
+      return NextResponse.json({ error: gate.reason, gateClosed: true }, { status: 403 });
+    }
+    const entry = getTeamEntries(await loadMatches(season), auth.user.managedOrg!).find(
+      (e) => e.key === body.key
+    );
+    if (!entry) {
+      return NextResponse.json({ error: "รายการนี้ไม่ใช่ทีมที่คุณดูแล" }, { status: 403 });
+    }
+    if (!entry.matches.some((m) => m.date === today)) {
+      return NextResponse.json({ error: "รายการนี้ไม่มีแข่งวันนี้" }, { status: 400 });
+    }
+    body = {
+      key: entry.key,
+      category: entry.category,
+      entryName: entry.entryName,
+      org: entry.org,
+      rubber: entry.rubber,
+    };
+  }
+
   if (!body.key || !body.category || !body.entryName || !body.org) {
     return NextResponse.json({ error: "ข้อมูลการรายงานตัวไม่ครบถ้วน" }, { status: 400 });
   }
 
-  const current = await readCheckins();
+  const current = await readCheckins(season.id);
   const existing = current[body.key];
   const nextStatus = body.status ?? "checked_in";
 
@@ -106,14 +136,14 @@ export async function POST(req: Request) {
     history,
   };
 
-  const nextMap = await writeCheckin(record);
+  const nextMap = await writeCheckin(season.id, record);
 
   publishRealtimeEvent({
     type: "checkin_updated",
-    tournamentId: "cmu-badminton-2569",
+    tournamentId: season.id,
     timestamp: now,
     payload: { key: record.key, status: record.status },
   });
 
-  return NextResponse.json({ record, checkins: nextMap });
+  return NextResponse.json(isManager ? { record } : { record, checkins: nextMap });
 }

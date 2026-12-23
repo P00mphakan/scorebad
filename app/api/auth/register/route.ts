@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
-import { registerOrganizerAccount } from "@/lib/auth";
+import { isPasswordLoginEnabled, registerOrganizerAccount } from "@/lib/auth";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { checkRateLimit, verifySameOrigin } from "@/lib/security";
 
 export async function POST(req: Request) {
+  if (!isPasswordLoginEnabled()) {
+    return NextResponse.json(
+      { error: "ปิดการใช้รหัสผ่านแล้ว กรุณาเข้าสู่ระบบด้วย CMU Account" },
+      { status: 403 }
+    );
+  }
   const csrf = verifySameOrigin(req);
   if (csrf) return csrf;
   const limited = checkRateLimit(req, "auth_register", 6, 10 * 60 * 1000);

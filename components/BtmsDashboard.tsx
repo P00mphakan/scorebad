@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { isAdmin, isStaff, ROLE_LABELS } from "@/lib/roles";
 import {
   Activity,
   CalendarDays,
@@ -111,7 +112,31 @@ function isPastDateMatch(m: HydratedMatch, nowKey: number): boolean {
   return matchKey < nowKey;
 }
 
+const THAI_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+
+/** ["14/12/2569", "17/12/2569", "18/12/2569"] -> "14, 17–18 ธ.ค. 2569" */
+function formatDateList(dates: string[]): string {
+  const months = new Map<string, number[]>();
+  for (const date of [...dates].sort((a, b) => parseThaiDateNum(a) - parseThaiDateNum(b))) {
+    const [d, m, y] = date.split("/");
+    const key = `${THAI_MONTHS[Number(m) - 1]} ${y}`;
+    months.set(key, [...(months.get(key) ?? []), Number(d)]);
+  }
+  return [...months]
+    .map(([month, days]) => {
+      const runs: number[][] = [];
+      for (const d of days) {
+        const last = runs.at(-1);
+        if (last && last[1] === d - 1) last[1] = d;
+        else runs.push([d, d]);
+      }
+      return `${runs.map(([a, b]) => (a === b ? a : `${a}–${b}`)).join(", ")} ${month}`;
+    })
+    .join(", ");
+}
+
 export default function BtmsDashboard({
+  season,
   initialMatches,
   initialUser,
   initialOrgNames,
@@ -119,6 +144,14 @@ export default function BtmsDashboard({
   initialOrgShorts,
   initialCourts,
 }: {
+  season: {
+    year: string;
+    name: string;
+    teamDates: string[];
+    pairDates: string[];
+    current: boolean; // false while looking back at an earlier year: view only
+    years: string[];
+  };
   initialMatches: HydratedMatch[];
   initialUser: SessionUser | null;
   initialOrgNames?: Record<string, string>;
@@ -145,7 +178,7 @@ export default function BtmsDashboard({
   const [orgSaveMsg, setOrgSaveMsg] = useState<string | null>(null);
   const [savingOrg, setSavingOrg] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>("สายการแข่งขัน");
-  const { defaultCategory, todayCategories } = useMemo(() => {
+  const { defaultCategory, todayCategories, seasonCategories } = useMemo(() => {
     const bkk = getBangkokNowParts();
     const dates = [
       ...new Set(
@@ -161,6 +194,7 @@ export default function BtmsDashboard({
       dates[dates.length - 1] ??
       "";
 
+    const categories = CATEGORIES.filter((c) => initialMatches.some((m) => m.category === c.id));
     const cats = new Set<CategoryId>();
     if (targetDate) {
       for (const m of initialMatches) {
@@ -170,8 +204,8 @@ export default function BtmsDashboard({
       }
     }
     const firstActive =
-      CATEGORIES.find((c) => cats.has(c.id))?.id ?? CATEGORIES[0].id;
-    return { defaultCategory: firstActive, todayCategories: cats };
+      (categories.find((c) => cats.has(c.id)) ?? categories[0] ?? CATEGORIES[0]).id;
+    return { defaultCategory: firstActive, todayCategories: cats, seasonCategories: categories };
   }, [initialMatches]);
 
   const [category, setCategory] = useState<CategoryId>(defaultCategory);
@@ -215,9 +249,16 @@ export default function BtmsDashboard({
   useEffect(() => {
     const refreshMatches = async () => {
       try {
-        const res = await fetch("/api/matches", { cache: "no-store" });
+        const res = await fetch(season.current ? "/api/matches" : `/api/matches?year=${season.year}`, {
+          cache: "no-store",
+        });
         if (res.ok) {
-          const data = (await res.json()) as { matches?: HydratedMatch[] };
+          const data = (await res.json()) as { matches?: HydratedMatch[]; year?: string };
+          // Another year was opened while this page was showing
+          if (data.year && data.year !== season.year) {
+            window.location.reload();
+            return;
+          }
           if (data.matches) setMatches(data.matches);
         }
       } catch {
@@ -317,7 +358,7 @@ export default function BtmsDashboard({
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, []);
+  }, [season.current, season.year]);
 
   // Track when the category selector bar sticks below the top header (h-16 = 64px)
   useEffect(() => {
@@ -507,7 +548,8 @@ export default function BtmsDashboard({
     });
   }, [matches, query]);
 
-  const canScore = Boolean(user && user.role !== "pending");
+  const canScore = isStaff(user?.role) && season.current;
+  const admin = isAdmin(user?.role);
 
   function openScorer(m: HydratedMatch) {
     setSelectedMatchId(m.id);
@@ -650,7 +692,7 @@ export default function BtmsDashboard({
     court?: number | null;
     immediate?: boolean;
   }) {
-    if (!selectedMatch || !user || user.role === "pending") return;
+    if (!selectedMatch || !canScore) return;
     const targetCourt = params.court !== undefined ? params.court : draftCourt;
     // Only auto-push when a court is assigned OR match is already live
     if (targetCourt === null && selectedMatch.status !== "live") return;
@@ -1055,7 +1097,7 @@ export default function BtmsDashboard({
                 CMU Badminton
               </div>
               <div className="truncate text-[10px] text-purple-200">
-                เชียงใหม่ · TOURNAMENT 2569
+                เชียงใหม่ · TOURNAMENT {season.year}
               </div>
             </div>
             <button
@@ -1126,6 +1168,13 @@ export default function BtmsDashboard({
                     {label}
                   </button>
                 ))}
+                <Link
+                  href={`/stats?year=${season.year}`}
+                  className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
+                >
+                  <Trophy className="h-4 w-4 shrink-0" />
+                  สถิติการแข่งขัน
+                </Link>
               </div>
             </div>
 
@@ -1157,12 +1206,22 @@ export default function BtmsDashboard({
               </div>
             </div>
 
-            {user?.role === "admin" && (
+            {user?.role === "manager" && (
+              <Link
+                href="/team"
+                className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
+              >
+                <Users className="h-4 w-4 shrink-0 text-emerald-300" />
+                ทีมของฉัน
+              </Link>
+            )}
+            {isStaff(user?.role) && (
               <div>
                 <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-amber-300/80">
-                  ผู้ดูแลระบบ (Admin)
+                  {admin ? "ผู้ดูแลระบบ (Admin)" : "เจ้าหน้าที่"}
                 </p>
                 <div className="space-y-1">
+                  {admin && (
                   <Link
                     href="/admin/dayplay"
                     className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
@@ -1170,6 +1229,7 @@ export default function BtmsDashboard({
                     <ClipboardList className="h-4 w-4 shrink-0 text-emerald-300" />
                     คิวแข่งประจำวัน (Day Play)
                   </Link>
+                  )}
                   <Link
                     href="/admin/checkin"
                     className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
@@ -1178,18 +1238,36 @@ export default function BtmsDashboard({
                     รายงานตัวนักกีฬา
                   </Link>
                   <Link
+                    href="/admin/rosters"
+                    className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
+                  >
+                    <ClipboardList className="h-4 w-4 shrink-0 text-sky-300" />
+                    รายชื่อที่คณะส่ง
+                  </Link>
+                  {admin && (
+                    <Link
+                      href="/admin/year"
+                      className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
+                    >
+                      <CalendarDays className="h-4 w-4 shrink-0 text-sky-300" />
+                      ปีการแข่งขัน
+                    </Link>
+                  )}
+                  {admin && (
+                  <Link
                     href="/admin/manage"
                     className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
                   >
                     <ShieldCheck className="h-4 w-4 shrink-0 text-purple-300" />
                     จัดการระบบ (Manage)
                   </Link>
+                  )}
                   <Link
                     href="/admin/users"
                     className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-purple-100 hover:bg-white/10"
                   >
                     <ShieldCheck className="h-4 w-4 shrink-0 text-sky-300" />
-                    จัดการผู้ใช้/สิทธิ์
+                    {admin ? "จัดการผู้ใช้/สิทธิ์" : "ผู้จัดการทีม"}
                   </Link>
                 </div>
               </div>
@@ -1205,12 +1283,16 @@ export default function BtmsDashboard({
                 </div>
                 <p className="text-xs text-purple-100/80">
                   {user.email} ·{" "}
-                  {user.role === "admin"
-                    ? "ผู้ดูแลระบบ"
-                    : user.role === "referee"
-                    ? "กรรมการ"
-                    : "รออนุมัติสิทธิ์"}
+                  {ROLE_LABELS[user.role]}
                 </p>
+                {user.role === "pending" && (
+                  <Link
+                    href="/profile#staff"
+                    className="flex items-center justify-center rounded-xl bg-emerald-700 px-2 py-2 text-center text-xs font-bold text-white hover:bg-emerald-600"
+                  >
+                    {user.staffRequest ? "ใบสมัคร (รออนุมัติ)" : "สมัครผู้จัดการทีม / เจ้าหน้าที่"}
+                  </Link>
+                )}
                 <div className="flex gap-2">
                   <Link
                     href="/profile"
@@ -1261,7 +1343,7 @@ export default function BtmsDashboard({
               </button>
               <div>
                 <p className="text-[11px] font-bold text-purple-700">
-                  CMU Badminton · 2569
+                  CMU Badminton · {season.year}
                 </p>
                 <p className="text-sm font-bold md:text-base">
                   การแข่งขันกีฬาแบดมินตันบุคลากร มช.
@@ -1284,7 +1366,7 @@ export default function BtmsDashboard({
               {user && (
                 <div className="flex items-center gap-2">
                   <span className="hidden rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 sm:inline-flex">
-                    {user.role === "admin" ? "ADMIN" : user.role === "referee" ? "REFEREE" : "PENDING"} · {user.username}
+                    {ROLE_LABELS[user.role]} · {user.username}
                   </span>
                   <button
                     onClick={handleLogout}
@@ -1319,12 +1401,13 @@ export default function BtmsDashboard({
                       CMU Badminton
                     </h1>
                     <p className="mt-1 text-xs text-purple-100 md:text-sm">
-                      การแข่งขันกีฬาแบดมินตันบุคลากร มหาวิทยาลัยเชียงใหม่ ประจำปี 2569
+                      {season.name}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-3 text-xs text-purple-100">
                       <span className="flex items-center gap-1.5">
                         <CalendarDays className="h-4 w-4" />
-                        ประเภททีม: 14, 17–19 ธ.ค. 2569 · ประเภทคู่: 21–25 ธ.ค. 2569
+                        ประเภททีม: {formatDateList(season.teamDates)} · ประเภทคู่:{" "}
+                        {formatDateList(season.pairDates)}
                       </span>
                       <span className="flex items-center gap-1.5">
                         <MapPin className="h-4 w-4" />
@@ -1339,25 +1422,48 @@ export default function BtmsDashboard({
                     <div>
                       <p className="text-sm font-black">{orgDirectory.length} หน่วยงานเข้าร่วม</p>
                       <p className="text-xs text-purple-100">
-                        {Object.keys(ORG_LOGOS).length - 2} โลโก้ทางการ · 9 ประเภท
+                        {Object.keys(ORG_LOGOS).length - 2} โลโก้ทางการ · {seasonCategories.length} ประเภท
                       </p>
                     </div>
                   </div>
-                  <Link
-                    href="/checkin"
-                    className="flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/40 bg-emerald-500 px-4 py-3 text-white shadow-lg shadow-emerald-950/25 transition hover:bg-emerald-400 active:scale-[0.98]"
-                  >
-                    <UserCheck className="h-5 w-5 shrink-0" />
-                    <div className="text-left leading-tight">
-                      <p className="text-sm font-black">Check-in</p>
-                      <p className="text-[11px] font-semibold text-emerald-50">
-                        รายงานตัวนักกีฬา
-                      </p>
-                    </div>
-                  </Link>
+                  {user && (
+                    <Link
+                      href="/checkin"
+                      className="flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/40 bg-emerald-500 px-4 py-3 text-white shadow-lg shadow-emerald-950/25 transition hover:bg-emerald-400 active:scale-[0.98]"
+                    >
+                      <UserCheck className="h-5 w-5 shrink-0" />
+                      <div className="text-left leading-tight">
+                        <p className="text-sm font-black">Check-in</p>
+                        <p className="text-[11px] font-semibold text-emerald-50">
+                          รายงานตัวนักกีฬา
+                        </p>
+                      </div>
+                    </Link>
+                  )}
                 </div>
               </div>
             </section>
+
+            {season.years.length > 1 && (
+              <nav aria-label="ปีการแข่งขัน" className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-slate-600">ปีการแข่งขัน</span>
+                {season.years.map((y) => (
+                  <Link
+                    key={y}
+                    href={`/?year=${y}`}
+                    aria-current={y === season.year ? "page" : undefined}
+                    className={`rounded-xl px-3 py-1.5 font-bold ${
+                      y === season.year
+                        ? "bg-purple-700 text-white"
+                        : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {y}
+                  </Link>
+                ))}
+                {!season.current && <span className="text-slate-600">ผลย้อนหลัง ดูได้อย่างเดียว</span>}
+              </nav>
+            )}
 
             {/* Real stats */}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -1451,7 +1557,7 @@ export default function BtmsDashboard({
                           : "flex-wrap"
                       }`}
                     >
-                      {CATEGORIES.map((c) => {
+                      {seasonCategories.map((c) => {
                         const playsToday = todayCategories.has(c.id);
                         return (
                           <button
@@ -1528,7 +1634,7 @@ export default function BtmsDashboard({
                     className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold outline-none focus:border-purple-500"
                   >
                     <option value="ALL">ทุกประเภทการแข่งขัน</option>
-                    {CATEGORIES.map((c) => (
+                    {seasonCategories.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.shortName} - {c.name}
                       </option>
@@ -1678,7 +1784,7 @@ export default function BtmsDashboard({
                       className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
                     >
                       <option value="ALL">ทุกประเภท</option>
-                      {CATEGORIES.map((c) => (
+                      {seasonCategories.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.shortName} - {c.name}
                         </option>
@@ -1753,7 +1859,7 @@ export default function BtmsDashboard({
                     <Users className="h-5 w-5 text-purple-700" />
                     หน่วยงาน / คณะที่เข้าร่วม ({orgDirectory.length} หน่วยงาน)
                   </h2>
-                  {user?.role === "admin" && (
+                  {admin && (
                     <span className="rounded-full bg-purple-50 px-3 py-1 text-xs font-bold text-purple-800">
                       คลิกปุ่มแก้ไขเพื่อเปลี่ยนชื่อ / ชื่อย่อ / โลโก้
                     </span>
@@ -1794,7 +1900,7 @@ export default function BtmsDashboard({
                             </p>
                           </div>
                         </button>
-                        {user?.role === "admin" && (
+                        {admin && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1837,7 +1943,7 @@ export default function BtmsDashboard({
                 <div className="mt-4">
                   {!query.trim() ? (
                     <p className="text-xs text-slate-500">
-                      กรอกคำค้นหาเพื่อดูรายการแมตช์ทั้งหมดที่ตรงกันจากทั้ง 9 ประเภท
+                      กรอกคำค้นหาเพื่อดูรายการแมตช์ทั้งหมดที่ตรงกันจากทุกประเภท
                     </p>
                   ) : searchResults.length === 0 ? (
                     <p className="text-xs text-slate-500">
@@ -1888,7 +1994,7 @@ export default function BtmsDashboard({
             )}
 
             <footer className="pb-5 text-center text-xs text-slate-400">
-              CMU Badminton · Chiang Mai University Personnel Badminton Tournament 2569
+              CMU Badminton · Chiang Mai University Personnel Badminton Tournament {season.year}
               {!user && (
                 <>
                   {" · "}
@@ -2343,7 +2449,7 @@ export default function BtmsDashboard({
                     {modalError && (
                       <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-700">
                         <p>{modalError}</p>
-                        {impactPending && user?.role === "admin" && (
+                        {impactPending && admin && (
                           <button
                             type="button"
                             disabled={saving}
@@ -2660,7 +2766,7 @@ export default function BtmsDashboard({
                     {modalError && (
                       <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-700">
                         <p>{modalError}</p>
-                        {impactPending && user?.role === "admin" && (
+                        {impactPending && admin && (
                           <button
                             type="button"
                             disabled={saving}

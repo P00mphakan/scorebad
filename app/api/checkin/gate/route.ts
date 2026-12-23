@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
+import { isAdmin } from "@/lib/roles";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { verifySameOrigin } from "@/lib/security";
 import { readCheckinGates, writeCheckinGate } from "@/lib/store";
@@ -16,7 +17,7 @@ export async function POST(req: Request) {
   const csrf = verifySameOrigin(req);
   if (csrf) return csrf;
   const user = await getServerSession();
-  if (!user || user.role !== "admin") {
+  if (!user || !isAdmin(user.role)) {
     return NextResponse.json(
       { error: "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่ตั้งค่าเปิด/ปิด Check-in ได้" },
       { status: 403 }
@@ -71,7 +72,6 @@ export async function POST(req: Request) {
 
   publishRealtimeEvent({
     type: "checkin_updated",
-    tournamentId: "cmu-badminton-2569",
     timestamp: now,
     payload: { gateDate: date, mode, openAt, closeAt },
   });

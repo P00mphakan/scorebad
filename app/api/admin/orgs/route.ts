@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
+import { isAdmin } from "@/lib/roles";
 import { mergeOrgMaps } from "@/lib/orgs";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { readOrgOverrides, writeOrgOverride } from "@/lib/store";
@@ -14,7 +15,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const user = await getServerSession();
-  if (!user || user.role !== "admin") {
+  if (!user || !isAdmin(user.role)) {
     return NextResponse.json(
       { error: "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่แก้ไขข้อมูลหน่วยงานได้" },
       { status: 403 }
@@ -58,7 +59,6 @@ export async function POST(req: Request) {
 
   publishRealtimeEvent({
     type: "orgs_updated",
-    tournamentId: "cmu-badminton-2569",
     timestamp: now,
     payload: { code },
   });

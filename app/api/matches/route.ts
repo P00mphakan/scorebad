@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
-import { BASE_MATCH_MAP, hydrateMatches } from "@/lib/data";
+import { isAdmin } from "@/lib/roles";
+import { hydrateMatches } from "@/lib/data";
+import { loadPublicSeason, loadSeason } from "@/lib/season";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { verifySameOrigin } from "@/lib/security";
 import { readCourts, readOverlaysAsync, writeOverlayAsync } from "@/lib/store";
@@ -12,11 +14,14 @@ export async function GET(req: Request) {
   const courtParam = searchParams.get("court");
   const status = searchParams.get("status");
 
+  const view = await loadPublicSeason(searchParams.get("year"));
+  if (!view) return NextResponse.json({ error: "ไม่พบปีการแข่งขัน" }, { status: 404 });
+  const { season } = view;
   const [overlays, session] = await Promise.all([
-    readOverlaysAsync(),
+    readOverlaysAsync(season.id),
     getServerSession(),
   ]);
-  let matches = hydrateMatches(overlays);
+  let matches = hydrateMatches(overlays, season.base);
 
   if (category) matches = matches.filter((m) => m.category === category);
   if (courtParam) {
@@ -30,7 +35,7 @@ export async function GET(req: Request) {
     matches = matches.map(({ updatedBy: _u, ...rest }) => rest);
   }
 
-  return NextResponse.json({ matches });
+  return NextResponse.json({ matches, year: season.tournament.season });
 }
 
 /**
@@ -41,13 +46,14 @@ export async function POST(req: Request) {
   const csrf = verifySameOrigin(req);
   if (csrf) return csrf;
   const user = await getServerSession();
-  if (!user || user.role !== "admin") {
+  if (!user || !isAdmin(user.role)) {
     return NextResponse.json(
       { error: "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่จัดการสนาม/แมตช์ได้" },
       { status: 403 }
     );
   }
 
+  const season = await loadSeason();
   const activeCourts = (await readCourts()).filter((c) => c.active).map((c) => c.number);
 
   const body = (await req.json()) as {
@@ -59,18 +65,18 @@ export async function POST(req: Request) {
 
   // Bulk assignment for Day Play auto-queue
   if (Array.isArray(body.assignments) && body.assignments.length > 0) {
-    const overlays = await readOverlaysAsync();
+    const overlays = await readOverlaysAsync(season.id);
     const now = new Date().toISOString();
     let latestOverlays = overlays;
 
     for (const item of body.assignments) {
-      if (!item.matchId || !BASE_MATCH_MAP.has(item.matchId)) continue;
+      if (!item.matchId || !season.baseMap.has(item.matchId)) continue;
       if (item.court !== null && !activeCourts.includes(item.court)) {
         continue;
       }
       const prev = latestOverlays[item.matchId];
       const nextVersion = (prev?.version ?? 0) + 1;
-      latestOverlays = await writeOverlayAsync(item.matchId, {
+      latestOverlays = await writeOverlayAsync(season.id, item.matchId, {
         status: prev?.status ?? "pending",
         scoreA: prev?.scoreA ?? null,
         scoreB: prev?.scoreB ?? null,
@@ -85,14 +91,14 @@ export async function POST(req: Request) {
 
     publishRealtimeEvent({
       type: "match_updated",
-      tournamentId: "cmu-badminton-2569",
+      tournamentId: season.id,
       timestamp: now,
     });
 
-    return NextResponse.json({ matches: hydrateMatches(latestOverlays) });
+    return NextResponse.json({ matches: hydrateMatches(latestOverlays, season.base) });
   }
 
-  if (!body.matchId || !BASE_MATCH_MAP.has(body.matchId)) {
+  if (!body.matchId || !season.baseMap.has(body.matchId)) {
     return NextResponse.json({ error: "ไม่พบรหัสแมตช์ที่ระบุ" }, { status: 404 });
   }
 
@@ -107,12 +113,12 @@ export async function POST(req: Request) {
     );
   }
 
-  const overlays = await readOverlaysAsync();
+  const overlays = await readOverlaysAsync(season.id);
   const prev = overlays[body.matchId];
   const nextVersion = (prev?.version ?? 0) + 1;
   const now = new Date().toISOString();
 
-  const nextOverlays = await writeOverlayAsync(body.matchId, {
+  const nextOverlays = await writeOverlayAsync(season.id, body.matchId, {
     status: body.status ?? prev?.status ?? "pending",
     scoreA: prev?.scoreA ?? null,
     scoreB: prev?.scoreB ?? null,
@@ -126,12 +132,12 @@ export async function POST(req: Request) {
 
   publishRealtimeEvent({
     type: "match_updated",
-    tournamentId: "cmu-badminton-2569",
+    tournamentId: season.id,
     matchId: body.matchId,
     court: body.court ?? prev?.court ?? null,
     version: nextVersion,
     timestamp: now,
   });
 
-  return NextResponse.json({ matches: hydrateMatches(nextOverlays) });
+  return NextResponse.json({ matches: hydrateMatches(nextOverlays, season.base) });
 }

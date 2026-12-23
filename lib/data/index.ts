@@ -34,10 +34,6 @@ export const ALL_BASE_MATCHES: BaseMatchDef[] = [
   ...XD40_MATCHES,
 ];
 
-export const BASE_MATCH_MAP = new Map<string, BaseMatchDef>(
-  ALL_BASE_MATCHES.map((m) => [m.id, m])
-);
-
 export function getOrgFullName(org: string): string {
   return ORG_NAMES[org] ?? ORG_NAMES[org.toUpperCase()] ?? org;
 }
@@ -152,16 +148,17 @@ export function summarizeTeamRubbers(
 }
 
 /**
- * Computes full bracket state from static PDF defs + persisted score overlays.
+ * Computes full bracket state from one year's match defs + persisted score overlays.
  * Automatically advances Bye slots and finished match winners into next round slots.
  */
 export function hydrateMatches(
-  overlays: Record<string, MatchResultOverlay> = {}
+  overlays: Record<string, MatchResultOverlay>,
+  base: BaseMatchDef[]
 ): HydratedMatch[] {
   const byId = new Map<string, HydratedMatch>();
 
   // Initialize in round order so winners propagate cleanly
-  const ordered = [...ALL_BASE_MATCHES].sort((a, b) => {
+  const ordered = [...base].sort((a, b) => {
     if (a.category !== b.category) return a.category.localeCompare(b.category);
     if (a.roundIndex !== b.roundIndex) return a.roundIndex - b.roundIndex;
     return a.matchNumber - b.matchNumber;

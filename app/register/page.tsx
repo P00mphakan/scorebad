@@ -65,9 +65,9 @@ export default function RegisterPage() {
             <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-purple-100 text-purple-700">
               <UserPlus className="h-7 w-7" />
             </div>
-            <h1 className="text-2xl font-black text-slate-900">สมัครสมาชิกทีมผู้จัด</h1>
+            <h1 className="text-2xl font-black text-slate-900">สมัครเป็นเจ้าหน้าที่</h1>
             <p className="mt-1 text-xs text-slate-500">
-              หลังสมัครเสร็จ Admin จะเป็นผู้อนุมัติสิทธิ์ (admin / referee) และกำหนดสนามให้
+              หลังสมัครเสร็จ Admin จัดการแข่งจะเป็นผู้อนุมัติและกำหนดสนามให้
             </p>
           </div>
 

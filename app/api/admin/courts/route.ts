@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
-import { hydrateMatches } from "@/lib/data";
+import { isAdmin } from "@/lib/roles";
+import { loadMatches, loadSeason } from "@/lib/season";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { verifySameOrigin } from "@/lib/security";
-import { readCourts, readOverlaysAsync, saveCourts } from "@/lib/store";
+import { readCourts, saveCourts } from "@/lib/store";
 
 async function requireAdmin(req: Request) {
   const csrf = verifySameOrigin(req);
   if (csrf) return { error: csrf };
   const user = await getServerSession();
   if (!user) return { error: NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 }) };
-  if (user.role !== "admin") {
+  if (!isAdmin(user.role)) {
     return { error: NextResponse.json({ error: "เฉพาะ Admin เท่านั้น" }, { status: 403 }) };
   }
   return { user };
@@ -58,7 +59,7 @@ export async function PATCH(req: Request) {
 
   // Safety check: warn if disabling a court that has an active LIVE match
   if (body.active === false) {
-    const matches = hydrateMatches(await readOverlaysAsync());
+    const matches = await loadMatches(await loadSeason());
     const hasLive = matches.some((m) => m.court === num && m.status === "live");
     if (hasLive) {
       return NextResponse.json(
@@ -93,7 +94,7 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: "ต้องมีสนามอย่างน้อย 1 สนามในระบบ" }, { status: 400 });
   }
 
-  const matches = hydrateMatches(await readOverlaysAsync());
+  const matches = await loadMatches(await loadSeason());
   const hasLive = matches.some((m) => m.court === num && m.status === "live");
   if (hasLive) {
     return NextResponse.json(

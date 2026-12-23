@@ -1,10 +1,10 @@
 import fs from "fs";
 import path from "path";
-import { dbGetJson, dbSetJson } from "./db";
+import { dbGetJson, dbGetJsonStrict, dbSetJson } from "./db";
+import { BUILT_IN_TOURNAMENT_ID } from "./roster";
 import type { OrgOverride } from "./orgs";
 import type {
   CheckinDayGate,
-  CheckinDisplayMode,
   CheckinRecord,
   CourtConfig,
   ImportPreviewJob,
@@ -57,49 +57,94 @@ export function deleteOverlay(matchId: string): Record<string, MatchResultOverla
   return current;
 }
 
-// Async Upstash-ready helpers (automatically use Upstash Redis when env vars are set!)
-export async function readOverlaysAsync(): Promise<Record<string, MatchResultOverlay>> {
-  return dbGetJson<Record<string, MatchResultOverlay>>("tournament-state", {});
+// Results, score history and check-ins belong to one year. 2569 keeps its original keys.
+function yearKey(name: string, tournamentId: string): string {
+  return tournamentId === BUILT_IN_TOURNAMENT_ID ? name : `${name}.${tournamentId}`;
+}
+
+async function readYearState<T>(name: string, tournamentId: string, fallback: T): Promise<T> {
+  const key = yearKey(name, tournamentId);
+  if (tournamentId === BUILT_IN_TOURNAMENT_ID) return dbGetJson(key, fallback);
+  // Throwing keeps a failed read from being saved back as an empty year
+  return (await dbGetJsonStrict<T>(key)) ?? fallback;
+}
+
+export async function readOverlaysAsync(
+  tournamentId: string
+): Promise<Record<string, MatchResultOverlay>> {
+  return readYearState<Record<string, MatchResultOverlay>>("tournament-state", tournamentId, {});
 }
 
 export async function writeOverlayAsync(
+  tournamentId: string,
   matchId: string,
   overlay: MatchResultOverlay
 ): Promise<Record<string, MatchResultOverlay>> {
-  const current = await readOverlaysAsync();
+  const current = await readOverlaysAsync(tournamentId);
   const next = { ...current, [matchId]: overlay };
-  await dbSetJson("tournament-state", next);
+  await dbSetJson(yearKey("tournament-state", tournamentId), next);
   return next;
 }
 
 export async function deleteOverlayAsync(
+  tournamentId: string,
   matchId: string
 ): Promise<Record<string, MatchResultOverlay>> {
-  const current = await readOverlaysAsync();
+  const current = await readOverlaysAsync(tournamentId);
   delete current[matchId];
-  await dbSetJson("tournament-state", current);
+  await dbSetJson(yearKey("tournament-state", tournamentId), current);
   return current;
 }
 
-export async function readScoreEvents(): Promise<ScoreEventLog[]> {
-  return dbGetJson<ScoreEventLog[]>("score-events", []);
+export async function readScoreEvents(tournamentId: string): Promise<ScoreEventLog[]> {
+  return readYearState<ScoreEventLog[]>("score-events", tournamentId, []);
 }
 
-export async function appendScoreEvent(event: ScoreEventLog): Promise<ScoreEventLog[]> {
-  const current = await readScoreEvents();
+export async function appendScoreEvent(
+  tournamentId: string,
+  event: ScoreEventLog
+): Promise<ScoreEventLog[]> {
+  const current = await readScoreEvents(tournamentId);
   const next = [event, ...current].slice(0, 500);
-  await dbSetJson("score-events", next);
+  await dbSetJson(yearKey("score-events", tournamentId), next);
   return next;
 }
 
-export async function readCheckins(): Promise<Record<string, CheckinRecord>> {
-  return dbGetJson<Record<string, CheckinRecord>>("checkins", {});
+// Corrections made to the 2569 draw after check-in began; pair names are part of check-in keys
+const RENAMED: [string, string][] = [
+  ["พีรพัฒน์ สงศ์สุวรรณ", "พีรพัฒน์ วงศ์สุวรรณ์"],
+];
+
+function currentPairName(text: string): string {
+  return RENAMED.reduce((t, [from, to]) => t.replace(from, to), text);
 }
 
-export async function writeCheckin(record: CheckinRecord): Promise<Record<string, CheckinRecord>> {
-  const current = await readCheckins();
+export async function readCheckins(tournamentId: string): Promise<Record<string, CheckinRecord>> {
+  const stored = await readYearState<Record<string, CheckinRecord>>("checkins", tournamentId, {});
+  // Records saved under a pair's old name still count; the newer one wins if both exist
+  const renamed: Record<string, CheckinRecord> = {};
+  for (const rec of Object.values(stored)) {
+    const key = currentPairName(rec.key);
+    if (renamed[key] && renamed[key].checkedInAt > rec.checkedInAt) continue;
+    renamed[key] =
+      key === rec.key
+        ? rec
+        : {
+            ...rec,
+            key,
+            entryName: currentPairName(rec.entryName),
+          };
+  }
+  return renamed;
+}
+
+export async function writeCheckin(
+  tournamentId: string,
+  record: CheckinRecord
+): Promise<Record<string, CheckinRecord>> {
+  const current = await readCheckins(tournamentId);
   const next = { ...current, [record.key]: record };
-  await dbSetJson("checkins", next);
+  await dbSetJson(yearKey("checkins", tournamentId), next);
   return next;
 }
 
@@ -167,7 +212,7 @@ export async function getActiveCourtNumbers(): Promise<number[]> {
 
 const DEFAULT_TOURNAMENTS: TournamentRecord[] = [
   {
-    id: "cmu-badminton-2569",
+    id: BUILT_IN_TOURNAMENT_ID,
     name: "การแข่งขันกีฬาแบดมินตันบุคลากร มหาวิทยาลัยเชียงใหม่ ประจำปี 2569",
     season: "2569",
     status: "active",
@@ -178,12 +223,10 @@ const DEFAULT_TOURNAMENTS: TournamentRecord[] = [
   },
 ];
 
+/** Throws when the read fails: guessing the year could show or save the wrong one. */
 export async function readTournaments(): Promise<TournamentRecord[]> {
-  const list = await dbGetJson<TournamentRecord[]>("tournaments", []);
-  if (!Array.isArray(list) || list.length === 0) {
-    return DEFAULT_TOURNAMENTS;
-  }
-  return list;
+  const list = await dbGetJsonStrict<TournamentRecord[]>("tournaments");
+  return list?.length ? list : DEFAULT_TOURNAMENTS;
 }
 
 export async function saveTournaments(
@@ -191,10 +234,4 @@ export async function saveTournaments(
 ): Promise<TournamentRecord[]> {
   await dbSetJson("tournaments", tournaments);
   return tournaments;
-}
-
-export async function getActiveCheckinDisplayMode(): Promise<CheckinDisplayMode> {
-  const tournaments = await readTournaments();
-  const active = tournaments.find((t) => t.status === "active") ?? tournaments[0];
-  return active?.checkinDisplayMode ?? "day_play";
 }

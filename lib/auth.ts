@@ -2,8 +2,11 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { cookies } from "next/headers";
-import { dbGetJson, dbSetJson, isUpstashConfigured } from "./db";
-import type { SessionUser, UserRole } from "./types";
+import { normalizeCmuAccount, type CmuProfile } from "./cmu-oauth";
+import { dbGetJson, dbGetJsonStrict, dbSetJson, isUpstashConfigured } from "./db";
+import { assignableRoles, canDecideRequest, canManageRole, isAdmin, ROLE_LABELS } from "./roles";
+import { ORG_NAMES } from "./types";
+import type { SessionUser, StaffDuty, StaffRequest, UserRole } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const SECRET_FILE = path.join(DATA_DIR, "session-secret");
@@ -19,8 +22,13 @@ export type StoredUser = {
   organization?: string;
   phone?: string;
   assignedCourts?: number[];
+  cmuAccount?: string;
+  cmuName?: string;
+  playerName?: string;
+  managedOrg?: string;
+  staffRequest?: StaffRequest;
   salt: string;
-  passwordHash: string;
+  passwordHash: string; // empty for accounts that only sign in through CMU
   createdAt?: string;
   updatedAt?: string;
 };
@@ -50,7 +58,7 @@ function sha256Hex(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-function getSessionSecret(): string {
+export function getSessionSecret(): string {
   if (process.env.BTMS_SESSION_SECRET && process.env.BTMS_SESSION_SECRET.length >= 16) {
     return process.env.BTMS_SESSION_SECRET;
   }
@@ -73,6 +81,11 @@ function getSessionSecret(): string {
     // ignore read-only fs
   }
   return generated;
+}
+
+/** Set PASSWORD_LOGIN=off once CMU sign-in is confirmed to work for an admin. */
+export function isPasswordLoginEnabled(): boolean {
+  return (process.env.PASSWORD_LOGIN ?? "").trim().toLowerCase() !== "off";
 }
 
 function normalizeEmail(raw: string): string {
@@ -124,13 +137,42 @@ function toPublicUser(u: StoredUser): SessionUser & { createdAt?: string; update
     organization: u.organization,
     phone: u.phone,
     assignedCourts: u.assignedCourts ?? [1, 2, 3, 4, 5, 6],
+    cmuAccount: u.cmuAccount,
+    cmuName: u.cmuAccount ? u.cmuName : undefined,
+    playerName: u.cmuAccount ? u.playerName : undefined,
+    hasPassword: Boolean(u.passwordHash),
+    managedOrg: u.role === "manager" ? u.managedOrg : undefined,
+    staffRequest: u.role === "pending" ? u.staffRequest : undefined,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
   };
 }
 
+function getSuperadminAccounts(): string[] {
+  return (process.env.SUPERADMIN_ACCOUNTS ?? "")
+    .split(",")
+    .filter((a) => a.trim())
+    .map(normalizeCmuAccount);
+}
+
+/**
+ * Superadmin follows SUPERADMIN_ACCOUNTS and nothing else: it cannot be granted, removed
+ * or kept through stored data.
+ */
+function applySuperadmins(users: StoredUser[]): StoredUser[] {
+  const accounts = getSuperadminAccounts();
+  return users.map((u) => {
+    if (u.cmuAccount && accounts.includes(u.cmuAccount)) return { ...u, role: "superadmin" };
+    return u.role === "superadmin" ? { ...u, role: "pending" } : u;
+  });
+}
+
+/**
+ * Throws when the read fails: treating an outage as "no users yet" would seed over every
+ * real account and role.
+ */
 export async function loadUsers(): Promise<StoredUser[]> {
-  const users = await dbGetJson<StoredUser[]>("users", []);
+  const users = (await dbGetJsonStrict<StoredUser[]>("users")) ?? [];
   if (users.length === 0) {
     const seed = buildSeedUsers();
     try {
@@ -141,7 +183,7 @@ export async function loadUsers(): Promise<StoredUser[]> {
     return seed;
   }
   // Backfill email for legacy users that only had username
-  return users.map((u) => ({
+  return applySuperadmins(users).map((u) => ({
     ...u,
     email: u.email || (u.username === "admin" ? "admin@cmu.ac.th" : u.username === "referee" ? "referee@cmu.ac.th" : `${u.username}@cmu.ac.th`),
   }));
@@ -160,8 +202,11 @@ export async function findUserByIdentifier(identifier: string): Promise<StoredUs
   const q = identifier.trim().toLowerCase();
   if (!q) return null;
   const users = await loadUsers();
+  // CMU-only accounts have no password to check and may share an email with an older account
   return (
-    users.find((u) => u.email.toLowerCase() === q || u.username.toLowerCase() === q) ?? null
+    users.find(
+      (u) => u.passwordHash && (u.email.toLowerCase() === q || u.username.toLowerCase() === q)
+    ) ?? null
   );
 }
 
@@ -204,7 +249,8 @@ export async function registerOrganizerAccount(input: {
     username,
     email,
     displayName: input.displayName.trim(),
-    role: "pending", // ต้องให้ Admin อนุมัติสิทธิ์เป็น admin หรือ referee ก่อน
+    role: "pending",
+    staffRequest: { duty: "referee", at: now }, // this form is the staff application
     organization: input.organization?.trim() || undefined,
     phone: input.phone?.trim() || undefined,
     assignedCourts: [],
@@ -218,16 +264,80 @@ export async function registerOrganizerAccount(input: {
   return toPublicUser(newUser);
 }
 
+/**
+ * Finds or creates the account for a verified CMU identity. Matches on cmuAccount only:
+ * email is self-declared, so a matching email does not prove it is the same person.
+ */
+export async function signInCmuUser(
+  profile: CmuProfile
+): Promise<{ user: SessionUser; created: boolean }> {
+  const users = await loadUsers();
+  const now = new Date().toISOString();
+
+  const idx = users.findIndex((u) => u.cmuAccount === profile.cmuAccount);
+  if (idx !== -1) {
+    if (users[idx].cmuName !== profile.displayName) {
+      users[idx] = { ...users[idx], cmuName: profile.displayName, updatedAt: now };
+      await saveUsers(users);
+    }
+    return { user: toPublicUser(users[idx]), created: false };
+  }
+
+  const baseUsername = profile.cmuAccount.split("@")[0];
+  let username = baseUsername;
+  let counter = 1;
+  while (users.some((u) => u.username.toLowerCase() === username)) {
+    username = `${baseUsername}${counter++}`;
+  }
+  const newUser: StoredUser = {
+    username,
+    email: profile.cmuAccount,
+    displayName: profile.displayName,
+    role: "pending",
+    organization: profile.organization,
+    assignedCourts: [],
+    cmuAccount: profile.cmuAccount,
+    cmuName: profile.displayName,
+    salt: "",
+    passwordHash: "",
+    createdAt: now,
+    updatedAt: now,
+  };
+  const [withRole] = applySuperadmins([newUser]);
+  await saveUsers([...users, withRole]);
+  return { user: toPublicUser(withRole), created: true };
+}
+
+export async function requestStaffRole(
+  username: string,
+  duty: StaffDuty,
+  org?: string
+): Promise<SessionUser> {
+  if (duty === "manager" && !Object.hasOwn(ORG_NAMES, org ?? "")) {
+    throw new Error("กรุณาเลือกคณะ/หน่วยงานที่จะดูแล");
+  }
+  const users = await loadUsers();
+  const idx = users.findIndex((u) => u.username === username);
+  if (idx === -1) throw new Error("ไม่พบบัญชีผู้ใช้");
+  if (users[idx].role !== "pending") throw new Error("บัญชีนี้มีสิทธิ์ในระบบแล้ว");
+  const now = new Date().toISOString();
+  const staffRequest = duty === "manager" ? { duty, org, at: now } : { duty, at: now };
+  users[idx] = { ...users[idx], staffRequest, updatedAt: now };
+  await saveUsers(users);
+  return toPublicUser(users[idx]);
+}
+
+/** Without a password the email is the person's CMU account, and they sign in with CMU only. */
 export async function createUserAccount(input: {
   username?: string;
   email?: string;
   displayName: string;
-  password: string;
+  password?: string;
   role: UserRole;
   organization?: string;
   phone?: string;
   assignedCourts?: number[];
-}): Promise<SessionUser> {
+}, actor: SessionUser): Promise<SessionUser> {
   const email = normalizeEmail(input.email || (input.username ? `${input.username}@cmu.ac.th` : ""));
   if (!isValidEmail(email)) {
     throw new Error("กรุณากรอกอีเมลให้ถูกต้อง");
@@ -242,35 +352,77 @@ export async function createUserAccount(input: {
   if (!input.displayName.trim()) {
     throw new Error("กรุณากรอกชื่อ-นามสกุลผู้ใช้งาน");
   }
-  if (!input.password || input.password.length < 4) {
+  if (input.password && input.password.length < 4) {
     throw new Error("รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร");
+  }
+  const cmuAccount = input.password ? undefined : normalizeCmuAccount(email);
+  if (cmuAccount && actor.role !== "superadmin" && getSuperadminAccounts().includes(cmuAccount)) {
+    throw new Error("เฉพาะ Superadmin เท่านั้นที่เพิ่มบัญชีนี้ได้");
   }
   const users = await loadUsers();
   if (
     users.some(
-      (u) => u.username.toLowerCase() === username || u.email.toLowerCase() === email
+      (u) =>
+        u.username.toLowerCase() === username ||
+        u.email.toLowerCase() === email ||
+        (cmuAccount && u.cmuAccount === cmuAccount)
     )
   ) {
     throw new Error(`อีเมลหรือชื่อผู้ใช้นี้มีอยู่ในระบบแล้ว`);
   }
-  const salt = crypto.randomBytes(16).toString("hex");
+  const salt = input.password ? crypto.randomBytes(16).toString("hex") : "";
   const now = new Date().toISOString();
   const newUser: StoredUser = {
     username,
     email,
+    cmuAccount,
     displayName: input.displayName.trim(),
     role: input.role,
     organization: input.organization?.trim() || undefined,
     phone: input.phone?.trim() || undefined,
     assignedCourts: input.assignedCourts?.length ? input.assignedCourts : [1, 2, 3, 4, 5, 6],
     salt,
-    passwordHash: hashPassword(input.password, salt),
+    passwordHash: input.password ? hashPassword(input.password, salt) : "",
     createdAt: now,
     updatedAt: now,
   };
-  users.push(newUser);
-  await saveUsers(users);
-  return toPublicUser(newUser);
+  const [withRole] = applySuperadmins([newUser]);
+  await saveUsers([...users, withRole]);
+  return toPublicUser(withRole);
+}
+
+function assertCanPatchUser(
+  actor: SessionUser,
+  target: StoredUser,
+  patch: Parameters<typeof updateUserAccount>[1]
+): void {
+  const isSelf = actor.username === target.username;
+  if (!canManageRole(actor.role, target.role) && !(isSelf && isAdmin(actor.role))) {
+    throw new Error(`คุณไม่มีสิทธิ์แก้ไขบัญชีระดับ ${ROLE_LABELS[target.role]}`);
+  }
+  if (patch.role !== undefined && patch.role !== target.role) {
+    if (isSelf) throw new Error("ไม่สามารถเปลี่ยนสิทธิ์ของตัวเองได้");
+    if (!assignableRoles(actor.role).includes(patch.role)) {
+      throw new Error("คุณไม่มีสิทธิ์กำหนดสิทธิ์ระดับนี้");
+    }
+  }
+  if (!isAdmin(actor.role)) {
+    // Staff appoint team managers and nothing else
+    const allowed = ["role", "managedOrg"];
+    if (target.staffRequest && canDecideRequest(actor.role, target.staffRequest.duty)) {
+      allowed.push("rejectStaffRequest");
+    }
+    if (Object.entries(patch).some(([k, v]) => v !== undefined && !allowed.includes(k))) {
+      throw new Error("เจ้าหน้าที่แก้ไขได้เฉพาะสิทธิ์ผู้จัดการทีม");
+    }
+  }
+  if (
+    patch.cmuAccount?.trim() &&
+    actor.role !== "superadmin" &&
+    getSuperadminAccounts().includes(normalizeCmuAccount(patch.cmuAccount))
+  ) {
+    throw new Error("เฉพาะ Superadmin เท่านั้นที่ผูก CMU Account นี้ได้");
+  }
 }
 
 export async function updateUserAccount(
@@ -283,25 +435,45 @@ export async function updateUserAccount(
     role?: UserRole;
     assignedCourts?: number[];
     password?: string;
-  }
+    cmuAccount?: string; // "" unlinks
+    playerName?: string; // "" unlinks
+    managedOrg?: string;
+    rejectStaffRequest?: boolean;
+  },
+  actor?: SessionUser // omit only when users edit their own profile fields
 ): Promise<SessionUser> {
   const username = usernameInput.trim().toLowerCase();
   const users = await loadUsers();
-  const idx = users.findIndex(
-    (u) => u.username.toLowerCase() === username || u.email.toLowerCase() === username
-  );
+  const idx = users.findIndex((u) => u.username.toLowerCase() === username);
   if (idx === -1) {
     throw new Error("ไม่พบผู้ใช้งานที่ต้องการแก้ไข");
   }
   const target = users[idx];
-  if (patch.role && target.role === "admin" && patch.role !== "admin") {
-    const adminCount = users.filter((u) => u.role === "admin").length;
+  if (actor) assertCanPatchUser(actor, target, patch);
+  const nextRole = patch.role ?? target.role;
+  let nextManagedOrg = nextRole === "manager" ? target.managedOrg : undefined;
+  if (nextRole === "manager" && patch.managedOrg !== undefined) nextManagedOrg = patch.managedOrg;
+  if (nextRole === "manager" && !Object.hasOwn(ORG_NAMES, nextManagedOrg ?? "")) {
+    throw new Error("กรุณาเลือกคณะ/หน่วยงานของผู้จัดการทีม");
+  }
+  if (patch.role && isAdmin(target.role) && !isAdmin(patch.role)) {
+    const adminCount = users.filter((u) => isAdmin(u.role)).length;
     if (adminCount <= 1) {
       throw new Error("ไม่สามารถลดสิทธิ์ผู้ดูแลระบบคนสุดท้ายได้");
     }
   }
+  let nextCmuAccount = target.cmuAccount;
+  if (patch.cmuAccount !== undefined) {
+    nextCmuAccount = patch.cmuAccount.trim() ? normalizeCmuAccount(patch.cmuAccount) : undefined;
+    if (nextCmuAccount && users.some((u, i) => i !== idx && u.cmuAccount === nextCmuAccount)) {
+      throw new Error("CMU Account นี้ผูกกับบัญชีอื่นแล้ว กรุณาลบบัญชีที่ซ้ำก่อน");
+    }
+    if (!nextCmuAccount && !target.passwordHash) {
+      throw new Error("บัญชีนี้ไม่มีรหัสผ่าน หากยกเลิกการผูกจะเข้าสู่ระบบไม่ได้");
+    }
+  }
   let nextEmail = target.email;
-  if (patch.email) {
+  if (patch.email && normalizeEmail(patch.email) !== target.email?.toLowerCase()) {
     const normalized = normalizeEmail(patch.email);
     if (!isValidEmail(normalized)) {
       throw new Error("รูปแบบอีเมลไม่ถูกต้อง");
@@ -318,10 +490,20 @@ export async function updateUserAccount(
   const next: StoredUser = {
     ...target,
     email: nextEmail,
+    cmuAccount: nextCmuAccount,
+    cmuName: nextCmuAccount === target.cmuAccount ? target.cmuName : undefined,
+    playerName:
+      patch.playerName !== undefined
+        ? patch.playerName.trim() || undefined
+        : nextCmuAccount === target.cmuAccount
+          ? target.playerName
+          : undefined,
     ...(patch.displayName?.trim() ? { displayName: patch.displayName.trim() } : {}),
     ...(patch.organization !== undefined ? { organization: patch.organization.trim() || undefined } : {}),
     ...(patch.phone !== undefined ? { phone: patch.phone.trim() || undefined } : {}),
-    ...(patch.role ? { role: patch.role } : {}),
+    role: nextRole,
+    managedOrg: nextManagedOrg,
+    staffRequest: patch.role || patch.rejectStaffRequest ? undefined : target.staffRequest,
     ...(patch.assignedCourts ? { assignedCourts: patch.assignedCourts } : {}),
     updatedAt: new Date().toISOString(),
   };
@@ -364,10 +546,10 @@ export async function changeOwnPassword(
 
 export async function deleteUserAccount(
   usernameInput: string,
-  actorUsername: string
+  actor: SessionUser
 ): Promise<void> {
   const username = usernameInput.trim().toLowerCase();
-  if (username === actorUsername.trim().toLowerCase()) {
+  if (username === actor.username.toLowerCase()) {
     throw new Error("ไม่สามารถลบบัญชีที่กำลังใช้งานอยู่ได้");
   }
   const users = await loadUsers();
@@ -375,8 +557,8 @@ export async function deleteUserAccount(
   if (!target) {
     throw new Error("ไม่พบผู้ใช้งานที่ต้องการลบ");
   }
-  if (target.role === "admin" && users.filter((u) => u.role === "admin").length <= 1) {
-    throw new Error("ไม่สามารถลบผู้ดูแลระบบคนสุดท้ายได้");
+  if (!isAdmin(actor.role) || !canManageRole(actor.role, target.role)) {
+    throw new Error(`คุณไม่มีสิทธิ์ลบบัญชีระดับ ${ROLE_LABELS[target.role]}`);
   }
   await saveUsers(users.filter((u) => u.username.toLowerCase() !== username));
 }
@@ -400,7 +582,9 @@ export async function createPasswordResetToken(
   emailInput: string
 ): Promise<{ token: string; email: string; expiresAt: number } | null> {
   const email = normalizeEmail(emailInput);
-  const user = await findUserByIdentifier(email);
+  const user = (await loadUsers()).find(
+    (u) => u.passwordHash && u.email.toLowerCase() === email
+  );
   if (!user) return null;
 
   const token = crypto.randomBytes(20).toString("hex");
@@ -435,7 +619,9 @@ export async function resetPasswordWithToken(
   }
   const targetEmail = tokens[idx].email;
   const users = await loadUsers();
-  const uIdx = users.findIndex((u) => u.email.toLowerCase() === targetEmail);
+  const uIdx = users.findIndex(
+    (u) => u.passwordHash && u.email.toLowerCase() === targetEmail
+  );
   if (uIdx === -1) {
     throw new Error("ไม่พบบัญชีผู้ใช้ที่เชื่อมกับอีเมลนี้");
   }

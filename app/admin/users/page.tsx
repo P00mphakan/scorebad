@@ -2,13 +2,14 @@ import Link from "next/link";
 import { Lock } from "lucide-react";
 import UsersAdmin from "@/components/UsersAdmin";
 import { getServerSession, listPublicUsers } from "@/lib/auth";
+import { canManageRole, isAdmin, isStaff } from "@/lib/roles";
 import { readCourts } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminUsersPage() {
   const user = await getServerSession();
-  if (!user || user.role !== "admin") {
+  if (!user || !isStaff(user.role)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f4f7fc] p-4">
         <div className="max-w-md rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-lg">
@@ -16,10 +17,10 @@ export default async function AdminUsersPage() {
             <Lock className="h-7 w-7" />
           </div>
           <h1 className="text-xl font-black text-slate-900">
-            เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น
+            เฉพาะเจ้าหน้าที่และ Admin เท่านั้น
           </h1>
           <p className="mt-2 text-sm text-slate-500">
-            หน้าจัดการผู้ใช้งานและสิทธิ์เข้าใช้งานได้เฉพาะ Admin
+            หน้าจัดการผู้ใช้งานและสิทธิ์เข้าใช้งานได้เฉพาะเจ้าหน้าที่และ Admin
           </p>
           <div className="mt-6 flex justify-center gap-2">
             <Link
@@ -40,6 +41,18 @@ export default async function AdminUsersPage() {
     );
   }
 
-  const [users, courts] = await Promise.all([listPublicUsers(), readCourts()]);
-  return <UsersAdmin currentUser={user} initialUsers={users} initialCourts={courts} />;
+  const [allUsers, courts] = await Promise.all([listPublicUsers(), readCourts()]);
+  // Staff only see the accounts they can appoint, without phone numbers (same as the API)
+  const users = isAdmin(user.role)
+    ? allUsers
+    : allUsers
+        .filter((u) => canManageRole(user.role, u.role))
+        .map(({ phone: _phone, ...rest }) => rest);
+  return (
+    <UsersAdmin
+      currentUser={user}
+      initialUsers={users}
+      initialCourts={courts}
+    />
+  );
 }

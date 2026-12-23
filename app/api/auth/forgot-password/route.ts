@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
-import { createPasswordResetToken } from "@/lib/auth";
+import { createPasswordResetToken, isPasswordLoginEnabled } from "@/lib/auth";
 import { checkRateLimit, verifySameOrigin } from "@/lib/security";
 
 export async function POST(req: Request) {
+  if (!isPasswordLoginEnabled()) {
+    return NextResponse.json(
+      { error: "ปิดการใช้รหัสผ่านแล้ว กรุณาเข้าสู่ระบบด้วย CMU Account" },
+      { status: 403 }
+    );
+  }
   const csrf = verifySameOrigin(req);
   if (csrf) return csrf;
   const limited = checkRateLimit(req, "auth_forgot", 5, 15 * 60 * 1000);

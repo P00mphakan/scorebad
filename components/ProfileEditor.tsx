@@ -2,11 +2,19 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import StaffRequestCard from "@/components/StaffRequestCard";
+import { ROLE_LABELS } from "@/lib/roles";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Building2, CheckCircle2, Lock, Mail, Phone, Save, User } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 
-export default function ProfileEditor({ initialUser }: { initialUser: SessionUser }) {
+export default function ProfileEditor({
+  initialUser,
+  canChangePassword,
+}: {
+  initialUser: SessionUser;
+  canChangePassword: boolean;
+}) {
   const router = useRouter();
   const [user, setUser] = useState(initialUser);
   const [displayName, setDisplayName] = useState(initialUser.displayName);
@@ -88,12 +96,7 @@ export default function ProfileEditor({ initialUser }: { initialUser: SessionUse
     }
   }
 
-  const roleLabel =
-    user.role === "admin"
-      ? "ผู้ดูแลระบบ (admin)"
-      : user.role === "referee"
-      ? "กรรมการสนาม (referee)"
-      : "รออนุมัติสิทธิ์ (pending)";
+  const roleLabel = ROLE_LABELS[user.role];
 
   return (
     <main className="min-h-screen bg-[#f4f7fc] text-slate-900">
@@ -114,7 +117,7 @@ export default function ProfileEditor({ initialUser }: { initialUser: SessionUse
           <span
             className={`rounded-full px-3 py-1 text-xs font-bold ${
               user.role === "pending"
-                ? "bg-amber-100 text-amber-800"
+                ? "bg-slate-100 text-slate-700"
                 : "bg-emerald-100 text-emerald-800"
             }`}
           >
@@ -124,11 +127,7 @@ export default function ProfileEditor({ initialUser }: { initialUser: SessionUse
       </header>
 
       <div className="mx-auto max-w-3xl space-y-6 p-4 md:p-8">
-        {user.role === "pending" && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-bold text-amber-900">
-            บัญชีของคุณยังอยู่ในสถานะรออนุมัติสิทธิ์จาก Admin จึงยังไม่สามารถบันทึกคะแนนได้
-          </div>
-        )}
+        {user.role === "pending" && <StaffRequestCard initialUser={initialUser} />}
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="mb-4 text-base font-black">ข้อมูลส่วนตัว</h2>
@@ -215,6 +214,7 @@ export default function ProfileEditor({ initialUser }: { initialUser: SessionUse
           </form>
         </section>
 
+        {canChangePassword && (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="mb-4 text-base font-black">เปลี่ยนรหัสผ่าน</h2>
           <form onSubmit={savePassword} className="space-y-4">
@@ -284,6 +284,7 @@ export default function ProfileEditor({ initialUser }: { initialUser: SessionUse
             </button>
           </form>
         </section>
+        )}
       </div>
     </main>
   );

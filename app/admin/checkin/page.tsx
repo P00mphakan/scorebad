@@ -2,19 +2,15 @@ import Link from "next/link";
 import { Lock } from "lucide-react";
 import CheckinAdmin from "@/components/CheckinAdmin";
 import { getServerSession } from "@/lib/auth";
-import { hydrateMatches } from "@/lib/data";
-import {
-  getActiveCheckinDisplayMode,
-  readCheckinGates,
-  readCheckins,
-  readOverlaysAsync,
-} from "@/lib/store";
+import { isStaff } from "@/lib/roles";
+import { loadMatches, loadSeason } from "@/lib/season";
+import { readCheckinGates, readCheckins } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export default async function CheckinPage() {
   const user = await getServerSession();
-  if (!user || user.role !== "admin") {
+  if (!user || !isStaff(user.role)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f4f7fc] p-4">
         <div className="max-w-md rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-lg">
@@ -22,10 +18,10 @@ export default async function CheckinPage() {
             <Lock className="h-7 w-7" />
           </div>
           <h1 className="text-xl font-black text-slate-900">
-            เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น
+            เฉพาะเจ้าหน้าที่และ Admin เท่านั้น
           </h1>
           <p className="mt-2 text-sm text-slate-500">
-            ระบบรายงานตัวนักกีฬาสามารถเข้าใช้งานได้เฉพาะบัญชีที่มีสิทธิ์ Admin
+            ระบบรายงานตัวนักกีฬาสามารถเข้าใช้งานได้เฉพาะเจ้าหน้าที่และ Admin
           </p>
           <div className="mt-6 flex justify-center gap-2">
             <Link
@@ -46,21 +42,19 @@ export default async function CheckinPage() {
     );
   }
 
-  const [overlays, initialCheckins, initialCheckinDisplayMode, initialGates] =
-    await Promise.all([
-      readOverlaysAsync(),
-      readCheckins(),
-      getActiveCheckinDisplayMode(),
-      readCheckinGates(),
-    ]);
-  const matches = hydrateMatches(overlays);
+  const season = await loadSeason();
+  const [matches, initialCheckins, initialGates] = await Promise.all([
+    loadMatches(season),
+    readCheckins(season.id),
+    readCheckinGates(),
+  ]);
 
   return (
     <CheckinAdmin
       user={user}
       matches={matches}
       initialCheckins={initialCheckins}
-      initialDisplayMode={initialCheckinDisplayMode}
+      initialDisplayMode={season.tournament.checkinDisplayMode}
       initialGates={initialGates}
     />
   );

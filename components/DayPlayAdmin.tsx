@@ -471,7 +471,7 @@ export default function DayPlayAdmin({
               className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
             >
               <option value="ALL">ทุกประเภท ({dayMatches.length})</option>
-              {CATEGORIES.map((c) => (
+              {CATEGORIES.filter((c) => matches.some((m) => m.category === c.id)).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.shortName} - {c.name}
                 </option>

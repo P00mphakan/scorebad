@@ -2,7 +2,9 @@ import Link from "next/link";
 import { Lock } from "lucide-react";
 import ManageAdmin from "@/components/ManageAdmin";
 import { getServerSession } from "@/lib/auth";
+import { isAdmin } from "@/lib/roles";
 import { getDbBackendLabel } from "@/lib/db";
+import { loadSeason, unfinishedInActiveSeason } from "@/lib/season";
 import {
   readCourts,
   readImportJobs,
@@ -14,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ManagePage() {
   const user = await getServerSession();
-  if (!user || user.role !== "admin") {
+  if (!user || !isAdmin(user.role)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f4f7fc] p-4">
         <div className="max-w-md rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-lg">
@@ -46,11 +48,12 @@ export default async function ManagePage() {
     );
   }
 
-  const [courts, tournaments, events, jobs] = await Promise.all([
+  const [courts, tournaments, events, jobs, closing] = await Promise.all([
     readCourts(),
     readTournaments(),
-    readScoreEvents(),
+    loadSeason().then((s) => readScoreEvents(s.id)),
     readImportJobs(),
+    unfinishedInActiveSeason(),
   ]);
 
   return (
@@ -58,6 +61,7 @@ export default async function ManagePage() {
       user={user}
       initialCourts={courts}
       initialTournaments={tournaments}
+      closing={closing}
       initialEvents={events}
       initialJobs={jobs}
       backendLabel={getDbBackendLabel()}

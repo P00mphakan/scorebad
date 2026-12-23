@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { getOrgFullName, hydrateMatches } from "@/lib/data";
+import { getOrgFullName } from "@/lib/data";
+import { loadMatches, loadSeason } from "@/lib/season";
 import { checkRateLimit } from "@/lib/security";
-import { readOverlaysAsync } from "@/lib/store";
 
 export async function GET(req: Request) {
   const limited = checkRateLimit(req, "public_search", 30, 60 * 1000);
@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   if (q.length < 2) {
     return NextResponse.json({ query: q, count: 0, matches: [] });
   }
-  const all = hydrateMatches(await readOverlaysAsync());
+  const all = await loadMatches(await loadSeason());
   const matches = all
     .filter((m) => {
       if (m.status === "bye") return false;

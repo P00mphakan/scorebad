@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { hydrateMatches } from "@/lib/data";
-import { readCourts, readOverlaysAsync } from "@/lib/store";
+import { loadMatches, loadSeason } from "@/lib/season";
+import { readCourts } from "@/lib/store";
 import type { HydratedMatch } from "@/lib/types";
 
 function sortKey(m: HydratedMatch): number {
@@ -21,12 +21,9 @@ function sortKey(m: HydratedMatch): number {
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const courtParam = searchParams.get("court");
-  const [overlays, allCourts] = await Promise.all([
-    readOverlaysAsync(),
-    readCourts(),
-  ]);
+  const [season, allCourts] = await Promise.all([loadSeason(), readCourts()]);
   const activeCourts = allCourts.filter((c) => c.active);
-  const all = hydrateMatches(overlays).map(({ updatedBy: _u, ...safe }) => safe);
+  const all = (await loadMatches(season)).map(({ updatedBy: _u, ...safe }) => safe);
   const playable = all.filter((m) => m.status !== "bye");
 
   const targetCourts = courtParam
@@ -66,6 +63,7 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     updatedAt: new Date().toISOString(),
+    year: season.tournament.season,
     availableCourts: activeCourts,
     courts: byCourt,
     allLive,

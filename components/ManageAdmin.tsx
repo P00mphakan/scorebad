@@ -34,6 +34,7 @@ export default function ManageAdmin({
   user,
   initialCourts,
   initialTournaments,
+  closing,
   initialEvents,
   initialJobs,
   backendLabel,
@@ -41,6 +42,7 @@ export default function ManageAdmin({
   user: SessionUser;
   initialCourts: CourtConfig[];
   initialTournaments: TournamentRecord[];
+  closing: { year: string; unfinished: number } | null; // the year in use
   initialEvents: ScoreEventLog[];
   initialJobs: ImportPreviewJob[];
   backendLabel: "upstash" | "local";
@@ -56,11 +58,6 @@ export default function ManageAdmin({
   const [newCourtNum, setNewCourtNum] = useState("");
   const [newCourtName, setNewCourtName] = useState("");
   const [busy, setBusy] = useState(false);
-
-  // Add tournament form
-  const [tName, setTName] = useState("");
-  const [tSeason, setTSeason] = useState("");
-  const [tSetActive, setTSetActive] = useState(false);
 
   // Import staging form
   const [importText, setImportText] = useState("");
@@ -150,36 +147,16 @@ export default function ManageAdmin({
     setMsg({ type: "ok", text: `ลบสนาม ${num} ออกจากระบบแล้ว` });
   }
 
-  async function createTournament(e: FormEvent) {
-    e.preventDefault();
-    setMsg(null);
-    setBusy(true);
-    try {
-      const res = await fetch("/api/tournaments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: tName,
-          season: tSeason,
-          setActive: tSetActive,
-        }),
-      });
-      const data = (await res.json()) as { tournaments?: TournamentRecord[]; error?: string };
-      if (!res.ok) {
-        setMsg({ type: "error", text: data.error ?? "สร้างรายการไม่สำเร็จ" });
-        return;
-      }
-      if (data.tournaments) setTournaments(data.tournaments);
-      setTName("");
-      setTSeason("");
-      setTSetActive(false);
-      setMsg({ type: "ok", text: "สร้างรายการแข่งขันใหม่เรียบร้อยแล้ว" });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function updateTournament(id: string, action: "activate" | "archive") {
+  async function updateTournament(t: TournamentRecord, action: "activate" | "archive") {
+    const warning = closing?.unfinished
+      ? `\n\nปี ${closing.year} ยังมี ${closing.unfinished} แมตช์ที่ไม่มีผล ปิดแล้วจะบันทึกผลเพิ่มไม่ได้`
+      : "";
+    const question =
+      action === "activate"
+        ? `เปลี่ยนทั้งเว็บไปใช้ปี ${t.season}?\nหน้าหลัก คะแนน และรายงานตัวจะเปลี่ยนทันที ปีที่ใช้อยู่จะเก็บเป็นสถิติ${warning}`
+        : `ปิดปี ${t.season} และเก็บเป็นสถิติ?${warning}`;
+    if (!window.confirm(question)) return;
+    const { id } = t;
     setMsg(null);
     const res = await fetch("/api/tournaments", {
       method: "PATCH",
@@ -586,39 +563,14 @@ export default function ManageAdmin({
             <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
               <h2 className="mb-3 flex items-center gap-2 text-base font-black">
                 <Trophy className="h-5 w-5 text-purple-700" />
-                สร้างรายการแข่งขัน (Tournament) ใหม่
+                ปีการแข่งขันใหม่
               </h2>
-              <form onSubmit={createTournament} className="grid gap-3 md:grid-cols-[2fr_1fr_auto]">
-                <input
-                  required
-                  value={tName}
-                  onChange={(e) => setTName(e.target.value)}
-                  placeholder="ชื่อรายการ เช่น การแข่งขันแบดมินตันบุคลากร มช. ประจำปี 2570"
-                  className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-purple-600 focus:bg-white"
-                />
-                <input
-                  required
-                  value={tSeason}
-                  onChange={(e) => setTSeason(e.target.value)}
-                  placeholder="ปี พ.ศ. (เช่น 2570)"
-                  className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-purple-600 focus:bg-white"
-                />
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="h-10 rounded-xl bg-purple-700 px-5 text-sm font-bold text-white hover:bg-purple-800"
-                >
-                  + สร้างรายการ
-                </button>
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 md:col-span-3">
-                  <input
-                    type="checkbox"
-                    checked={tSetActive}
-                    onChange={(e) => setTSetActive(e.target.checked)}
-                  />
-                  เปิดใช้งานรายการนี้ทันที (และจัดเก็บรายการเดิมเป็นประวัติ Archive)
-                </label>
-              </form>
+              <Link
+                href="/admin/year"
+                className="inline-flex h-10 items-center rounded-xl bg-purple-700 px-5 text-sm font-bold text-white hover:bg-purple-800"
+              >
+                เปิดปีใหม่
+              </Link>
             </section>
 
             <section className="space-y-3">
@@ -647,7 +599,7 @@ export default function ManageAdmin({
                             ? "กำลังใช้งาน (ACTIVE)"
                             : t.status === "archived"
                             ? "ประวัติย้อนหลัง (ARCHIVED)"
-                            : "ร่าง (DRAFT)"}
+                            : "กำลังเตรียม"}
                         </span>
                         <span className="text-xs font-bold text-purple-700">
                           ปี {t.season}
@@ -663,20 +615,37 @@ export default function ManageAdmin({
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      {t.status !== "active" && (
+                      {t.status === "draft" && (
+                        <Link
+                          href={`/admin/year/${t.season}`}
+                          className="inline-flex items-center gap-1 rounded-xl bg-purple-700 px-3 py-2 text-xs font-bold text-white hover:bg-purple-800"
+                        >
+                          <CalendarDays className="h-3.5 w-3.5" />
+                          ตั้งค่าและแบ่งสาย
+                        </Link>
+                      )}
+                      {t.status !== "draft" && (
+                        <Link
+                          href={`/stats?year=${t.season}`}
+                          className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          ดูสถิติ
+                        </Link>
+                      )}
+                      {t.status === "archived" && (
                         <button
                           type="button"
-                          onClick={() => updateTournament(t.id, "activate")}
+                          onClick={() => updateTournament(t, "activate")}
                           className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           ตั้งเป็นรายการหลัก
                         </button>
                       )}
-                      {t.status !== "archived" && (
+                      {t.status === "active" && (
                         <button
                           type="button"
-                          onClick={() => updateTournament(t.id, "archive")}
+                          onClick={() => updateTournament(t, "archive")}
                           className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                         >
                           <Archive className="h-3.5 w-3.5" />

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { rubberEntryName } from "@/lib/draw";
+import { isAdmin } from "@/lib/roles";
 import QRCode from "qrcode";
 import {
   AlertTriangle,
@@ -73,6 +75,7 @@ export default function CheckinAdmin({
   initialDisplayMode?: CheckinDisplayMode;
   initialGates?: Record<string, CheckinDayGate>;
 }) {
+  const admin = isAdmin(user.role);
   const [checkins, setCheckins] = useState<Record<string, CheckinRecord>>(initialCheckins);
   const [displayMode, setDisplayMode] = useState<CheckinDisplayMode>(initialDisplayMode);
   const [gates, setGates] = useState<Record<string, CheckinDayGate>>(initialGates);
@@ -190,7 +193,7 @@ export default function CheckinAdmin({
                 {
                   key: `TEAM:${s.name}:${rb}`,
                   category: "TEAM",
-                  entryName: `${s.name} — ${label}`,
+                  entryName: rubberEntryName(s, label),
                   org: s.org,
                   rubber: rb,
                   rubberLabel: label,
@@ -230,7 +233,7 @@ export default function CheckinAdmin({
             addEntry({
               key: `TEAM:${s.name}:${rb}`,
               category: "TEAM",
-              entryName: `${s.name} — ${label}`,
+              entryName: rubberEntryName(s, label),
               org: s.org,
               rubber: rb,
               rubberLabel: label,
@@ -437,7 +440,7 @@ export default function CheckinAdmin({
             </Link>
             <div>
               <p className="text-[11px] font-bold text-purple-700">
-                ADMIN ONLY · CMU Badminton
+                เจ้าหน้าที่และ Admin · CMU Badminton
               </p>
               <h1 className="text-lg font-black">ระบบรายงานตัวนักกีฬา (Check-in)</h1>
             </div>
@@ -491,6 +494,7 @@ export default function CheckinAdmin({
                 </span>
               )}
             </div>
+            {admin && (
             <Link
               href="/admin/manage"
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
@@ -498,6 +502,7 @@ export default function CheckinAdmin({
               <Settings2 className="h-3.5 w-3.5" />
               เปลี่ยนโหมดที่ Manage Tournament
             </Link>
+            )}
           </div>
 
           {displayMode === "day_play" && tournamentDates.length > 0 && (
@@ -537,7 +542,7 @@ export default function CheckinAdmin({
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                disabled={gateBusy}
+                disabled={gateBusy || !admin}
                 onClick={() => saveDayGate(activeGateEval.isOpen ? "closed" : "open")}
                 className={`inline-flex items-center gap-2.5 rounded-2xl px-4 py-2.5 text-xs font-black shadow-sm transition disabled:opacity-60 ${
                   activeGateEval.isOpen
@@ -575,6 +580,7 @@ export default function CheckinAdmin({
               </div>
             </div>
 
+            {admin && (
             <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
               <Clock3 className="h-4 w-4 shrink-0 text-purple-700" />
               <span className="font-bold text-slate-700">ตั้งเวลาเปิดอัตโนมัติ:</span>
@@ -606,6 +612,7 @@ export default function CheckinAdmin({
                 {activeGate?.mode === "scheduled" ? "อัปเดตเวลาอัตโนมัติ" : "บันทึกตั้งเวลา"}
               </button>
             </div>
+            )}
           </div>
         </section>
 
@@ -658,7 +665,7 @@ export default function CheckinAdmin({
                 className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               >
                 <option value="ALL">ทุกประเภท</option>
-                {CATEGORIES.map((c) => (
+                {CATEGORIES.filter((c) => matches.some((m) => m.category === c.id)).map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.shortName} - {c.name}
                   </option>

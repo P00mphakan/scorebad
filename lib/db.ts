@@ -100,6 +100,66 @@ export async function dbGetJson<T>(key: string, fallback: T): Promise<T> {
   return result;
 }
 
+/**
+ * Like dbGetJson, but throws when the read fails instead of returning a fallback.
+ * Use before a read-modify-write so an outage cannot be mistaken for empty data.
+ */
+export async function dbGetJsonStrict<T>(key: string): Promise<T | null> {
+  if (isUpstashConfigured()) {
+    const raw = await upstashCommand<string | null>(["GET", `cmu-badminton:${key}`]);
+    return raw ? (JSON.parse(raw) as T) : null;
+  }
+  const filePath = path.join(LOCAL_DATA_DIR, `${key}.json`);
+  return fs.existsSync(filePath) ? (JSON.parse(fs.readFileSync(filePath, "utf8")) as T) : null;
+}
+
+/** Reads many keys in one request; throws when the read fails. */
+export async function dbGetManyJsonStrict<T>(keys: string[]): Promise<(T | null)[]> {
+  if (!isUpstashConfigured()) return Promise.all(keys.map((k) => dbGetJsonStrict<T>(k)));
+  const rows = await upstashCommand<(string | null)[]>([
+    "MGET",
+    ...keys.map((k) => `cmu-badminton:${k}`),
+  ]);
+  return rows.map((raw) => (raw ? (JSON.parse(raw) as T) : null));
+}
+
+const COMPARE_AND_SET = `
+local cur = redis.call('GET', KEYS[1])
+local version = 0
+if cur then version = cjson.decode(cur).version or 0 end
+if version ~= tonumber(ARGV[1]) then return 0 end
+redis.call('SET', KEYS[1], ARGV[2])
+return 1`;
+
+/** Writes only if the stored record is still at expectedVersion (0 = not created yet). */
+export async function dbCompareAndSetJson<T extends { version: number }>(
+  key: string,
+  expectedVersion: number,
+  value: T
+): Promise<boolean> {
+  if (isUpstashConfigured()) {
+    const result = await upstashCommand<number>([
+      "EVAL",
+      COMPARE_AND_SET,
+      1,
+      `cmu-badminton:${key}`,
+      String(expectedVersion),
+      JSON.stringify(value),
+    ]);
+    return result === 1;
+  }
+  // Local files: no await between the read and the write, so nothing can run in between
+  if (!ensureDataDir()) return false;
+  const filePath = path.join(LOCAL_DATA_DIR, `${key}.json`);
+  const current = fs.existsSync(filePath)
+    ? (JSON.parse(fs.readFileSync(filePath, "utf8")) as T)
+    : null;
+  if ((current?.version ?? 0) !== expectedVersion) return false;
+  fs.writeFileSync(`${filePath}.tmp`, JSON.stringify(value, null, 2), "utf8");
+  fs.renameSync(`${filePath}.tmp`, filePath);
+  return true;
+}
+
 export async function dbSetJson<T>(key: string, value: T): Promise<void> {
   if (HOT_CACHE_TTL_MS[key]) {
     hotCache.set(key, { value, expiresAt: Date.now() + HOT_CACHE_TTL_MS[key] });
@@ -115,6 +175,14 @@ export async function dbSetJson<T>(key: string, value: T): Promise<void> {
   const tmpPath = `${filePath}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(value, null, 2), "utf8");
   fs.renameSync(tmpPath, filePath);
+}
+
+export async function dbDelete(key: string): Promise<void> {
+  if (isUpstashConfigured()) {
+    await upstashCommand(["DEL", `cmu-badminton:${key}`]);
+    return;
+  }
+  fs.rmSync(path.join(LOCAL_DATA_DIR, `${key}.json`), { force: true });
 }
 
 export function getDbBackendLabel(): "upstash" | "local" {
