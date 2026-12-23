@@ -468,14 +468,14 @@ function CompactSummaryPodiumCard({
       </div>
 
       {/* Compact 3-Pillar Stand: Org Logo + Org Short Code ONLY (1st–4th) */}
-      <div className="relative z-10 mx-auto mt-4 flex items-end justify-center gap-2 sm:gap-3">
+      <div className="relative z-10 mx-auto mt-4 flex items-end justify-center gap-2 overflow-hidden pt-2 sm:gap-3">
         {/* 2nd Place (Silver) */}
         <div
           className={`flex min-w-0 flex-1 flex-col items-center ${
             data.silver ? "opacity-100" : "opacity-60"
           }`}
         >
-          <div className="mb-1.5 flex flex-col items-center text-center">
+          <div className="arcade-logo-bounce arcade-delay-2 mb-1.5 flex flex-col items-center text-center">
             <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-slate-300 bg-white p-0.5 shadow-sm">
               {data.silver ? (
                 <OrgLogo org={data.silver.org} logos={orgLogos} size="sm" />
@@ -490,8 +490,8 @@ function CompactSummaryPodiumCard({
               {data.silver ? shortOrg(data.silver.org) : "รอผล"}
             </span>
           </div>
-          <div className="relative flex w-full flex-col items-center">
-            <div className="-mb-3.5 z-10 drop-shadow-sm">
+          <div className="arcade-pillar-rise arcade-pillar-2 relative flex w-full flex-col items-center">
+            <div className="arcade-medal-pop arcade-delay-2 -mb-3.5 z-10 drop-shadow-sm">
               <ArcadeMedalSvg variant="silver" className="h-8 w-8" />
             </div>
             <div
@@ -514,7 +514,7 @@ function CompactSummaryPodiumCard({
             data.gold ? "opacity-100" : "opacity-60"
           }`}
         >
-          <div className="mb-1.5 flex flex-col items-center text-center">
+          <div className="arcade-logo-bounce arcade-delay-1 mb-1.5 flex flex-col items-center text-center">
             <Crown
               className="mb-0.5 h-4 w-4"
               style={{ color: "#D97706", fill: "#FDE047" }}
@@ -534,8 +534,8 @@ function CompactSummaryPodiumCard({
               {data.gold ? shortOrg(data.gold.org) : "รอผล"}
             </span>
           </div>
-          <div className="relative flex w-full flex-col items-center">
-            <div className="-mb-3.5 z-10 drop-shadow-sm">
+          <div className="arcade-pillar-rise arcade-pillar-1 relative flex w-full flex-col items-center">
+            <div className="arcade-medal-pop arcade-delay-1 -mb-3.5 z-10 drop-shadow-sm">
               <ArcadeMedalSvg variant="gold" className="h-9 w-9" />
             </div>
             <div
@@ -558,7 +558,7 @@ function CompactSummaryPodiumCard({
             data.bronze.length > 0 ? "opacity-100" : "opacity-60"
           }`}
         >
-          <div className="mb-1.5 flex flex-col items-center text-center">
+          <div className="arcade-logo-bounce arcade-delay-3 mb-1.5 flex flex-col items-center text-center">
             <div className="flex items-center justify-center -space-x-2">
               {data.bronze.length > 0 ? (
                 data.bronze.map((slot, idx) => (
@@ -599,8 +599,8 @@ function CompactSummaryPodiumCard({
               )}
             </div>
           </div>
-          <div className="relative flex w-full flex-col items-center">
-            <div className="-mb-3.5 z-10 drop-shadow-sm">
+          <div className="arcade-pillar-rise arcade-pillar-3 relative flex w-full flex-col items-center">
+            <div className="arcade-medal-pop arcade-delay-3 -mb-3.5 z-10 drop-shadow-sm">
               <ArcadeMedalSvg variant="bronze" className="h-8 w-8" />
             </div>
             <div
@@ -967,6 +967,86 @@ export default function ArcadePodiumView({
 
   return (
     <div className="space-y-3 lg:space-y-0">
+      <style>{`
+        @keyframes arcadePillarRise {
+          0% {
+            transform: translateY(115%) scaleY(0.25);
+            opacity: 0;
+          }
+          72% {
+            transform: translateY(-4px) scaleY(1.03);
+            opacity: 1;
+          }
+          100% {
+            transform: translateY(0) scaleY(1);
+            opacity: 1;
+          }
+        }
+        @keyframes arcadeLogoBounce {
+          0% {
+            transform: translateY(32px) scale(0.32);
+            opacity: 0;
+          }
+          52% {
+            transform: translateY(-11px) scale(1.16);
+            opacity: 1;
+          }
+          72% {
+            transform: translateY(4px) scale(0.92);
+            opacity: 1;
+          }
+          86% {
+            transform: translateY(-3px) scale(1.04);
+            opacity: 1;
+          }
+          100% {
+            transform: translateY(0) scale(1);
+            opacity: 1;
+          }
+        }
+        @keyframes arcadeMedalPop {
+          0% {
+            transform: scale(0.4) rotate(-14deg);
+            opacity: 0;
+          }
+          65% {
+            transform: scale(1.14) rotate(5deg);
+            opacity: 1;
+          }
+          100% {
+            transform: scale(1) rotate(0deg);
+            opacity: 1;
+          }
+        }
+        .arcade-pillar-rise {
+          transform-origin: bottom center;
+          animation: arcadePillarRise 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+          will-change: transform, opacity;
+        }
+        .arcade-pillar-3 { animation-delay: 60ms; }
+        .arcade-pillar-2 { animation-delay: 180ms; }
+        .arcade-pillar-1 { animation-delay: 320ms; }
+
+        .arcade-logo-bounce {
+          animation: arcadeLogoBounce 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+          will-change: transform, opacity;
+        }
+        .arcade-medal-pop {
+          animation: arcadeMedalPop 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
+          will-change: transform, opacity;
+        }
+        .arcade-delay-3 { animation-delay: 240ms; }
+        .arcade-delay-2 { animation-delay: 360ms; }
+        .arcade-delay-1 { animation-delay: 500ms; }
+
+        @media (prefers-reduced-motion: reduce) {
+          .arcade-pillar-rise,
+          .arcade-logo-bounce,
+          .arcade-medal-pop {
+            animation: none !important;
+          }
+        }
+      `}</style>
       <RibbonConfetti triggerKey={ribbonBurstKey} />
       {/* MOBILE / TABLET STICKY TOP CATEGORY BAR (replaces desktop right sidebar card) */}
       <div className="sticky top-16 z-30 -mx-2.5 border-y border-[#ecdca8] bg-[#fffdf4]/95 px-2.5 py-2 shadow-sm backdrop-blur lg:hidden">
@@ -1188,14 +1268,17 @@ export default function ArcadePodiumView({
                 </div>
 
                 {/* 3-PILLAR CYLINDRICAL ARCADE PODIUM STAGE (2nd | 1st | 3rd & 4th Joint) */}
-                <div className="relative z-10 mx-auto mt-6 flex w-full max-w-[660px] items-end justify-center gap-2.5 sm:mt-8 sm:gap-5">
+                <div
+                  key={`stage-${active.meta.id}-${ribbonBurstKey}`}
+                  className="relative z-10 mx-auto mt-6 flex w-full max-w-[660px] items-end justify-center gap-2.5 overflow-hidden pt-2 sm:mt-8 sm:gap-5"
+                >
                   {/* LEFT: 2nd Place (Silver) */}
                   <div
                     className={`flex min-w-0 flex-1 flex-col items-center ${
                       active.silver ? "opacity-100" : "opacity-65"
                     }`}
                   >
-                    <div className="mb-3 flex w-full flex-col items-center text-center">
+                    <div className="arcade-logo-bounce arcade-delay-2 mb-3 flex w-full flex-col items-center text-center">
                       <div className="relative mb-1.5">
                         <div className="flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-slate-300 bg-white p-1 shadow-md sm:h-16 sm:w-16">
                           {active.silver ? (
@@ -1231,8 +1314,8 @@ export default function ArcadePodiumView({
                       </span>
                     </div>
 
-                    <div className="relative flex w-full flex-col items-center">
-                      <div className="-mb-5 z-10 drop-shadow-md">
+                    <div className="arcade-pillar-rise arcade-pillar-2 relative flex w-full flex-col items-center">
+                      <div className="arcade-medal-pop arcade-delay-2 -mb-5 z-10 drop-shadow-md">
                         <ArcadeMedalSvg
                           variant="silver"
                           className="h-11 w-11 sm:h-13 sm:w-13"
@@ -1259,7 +1342,7 @@ export default function ArcadePodiumView({
                       active.gold ? "opacity-100" : "opacity-65"
                     }`}
                   >
-                    <div className="mb-3 flex w-full flex-col items-center text-center">
+                    <div className="arcade-logo-bounce arcade-delay-1 mb-3 flex w-full flex-col items-center text-center">
                       <Crown
                         className="mb-0.5 h-6 w-6 drop-shadow sm:h-7 sm:w-7"
                         style={{ color: "#D97706", fill: "#FDE047" }}
@@ -1302,8 +1385,8 @@ export default function ArcadePodiumView({
                       </span>
                     </div>
 
-                    <div className="relative flex w-full flex-col items-center">
-                      <div className="-mb-5 z-10 drop-shadow-md">
+                    <div className="arcade-pillar-rise arcade-pillar-1 relative flex w-full flex-col items-center">
+                      <div className="arcade-medal-pop arcade-delay-1 -mb-5 z-10 drop-shadow-md">
                         <ArcadeMedalSvg
                           variant="gold"
                           className="h-12 w-12 sm:h-14 sm:w-14"
@@ -1330,7 +1413,7 @@ export default function ArcadePodiumView({
                       active.bronze.length > 0 ? "opacity-100" : "opacity-65"
                     }`}
                   >
-                    <div className="mb-3 flex w-full flex-col items-center text-center">
+                    <div className="arcade-logo-bounce arcade-delay-3 mb-3 flex w-full flex-col items-center text-center">
                       <div className="mb-1.5 flex items-center justify-center -space-x-2.5">
                         {active.bronze.length > 0 ? (
                           active.bronze.map((slot, idx) => (
@@ -1381,8 +1464,8 @@ export default function ArcadePodiumView({
                       </span>
                     </div>
 
-                    <div className="relative flex w-full flex-col items-center">
-                      <div className="-mb-5 z-10 drop-shadow-md">
+                    <div className="arcade-pillar-rise arcade-pillar-3 relative flex w-full flex-col items-center">
+                      <div className="arcade-medal-pop arcade-delay-3 -mb-5 z-10 drop-shadow-md">
                         <ArcadeMedalSvg
                           variant="bronze"
                           className="h-11 w-11 sm:h-13 sm:w-13"
