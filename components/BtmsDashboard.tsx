@@ -39,7 +39,6 @@ import BracketTree, {
   formatThaiDate,
 } from "@/components/BracketTree";
 import ArcadePodiumView from "@/components/ArcadePodiumView";
-import RibbonConfetti from "@/components/RibbonConfetti";
 // Preserved QAworld-style PodiumView (kept in codebase, disabled for now):
 // import PodiumView from "@/components/PodiumView";
 import { getBangkokNowParts, parseThaiDateNum } from "@/lib/checkin-gate";
@@ -150,9 +149,6 @@ export default function BtmsDashboard({
   const [orgSaveMsg, setOrgSaveMsg] = useState<string | null>(null);
   const [savingOrg, setSavingOrg] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>("สายการแข่งขัน");
-  // Starts at 1 so ribbon confetti bursts automatically on page load / reload
-  const [ribbonBurstKey, setRibbonBurstKey] = useState(1);
-  const triggerRibbonBurst = () => setRibbonBurstKey((k) => k + 1);
   const { defaultCategory, todayCategories } = useMemo(() => {
     const bkk = getBangkokNowParts();
     const dates = [
@@ -1094,7 +1090,6 @@ export default function BtmsDashboard({
 
   return (
     <main className="min-h-screen bg-[#f4f7fc] text-slate-900">
-      <RibbonConfetti triggerKey={ribbonBurstKey} />
       <div className="flex min-h-screen">
         {/* Sidebar */}
         <aside
@@ -1146,7 +1141,6 @@ export default function BtmsDashboard({
                     onClick={() => {
                       setActiveTab(label);
                       setMobileMenu(false);
-                      if (label === "Podium") triggerRibbonBurst();
                     }}
                     className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-semibold transition ${
                       activeTab === label
@@ -1471,10 +1465,7 @@ export default function BtmsDashboard({
                 ).map((t) => (
                   <button
                     key={t}
-                    onClick={() => {
-                      setActiveTab(t);
-                      if (t === "Podium") triggerRibbonBurst();
-                    }}
+                    onClick={() => setActiveTab(t)}
                     className={`whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-bold transition ${
                       activeTab === t
                         ? "bg-purple-700 text-white shadow-md"
@@ -1499,7 +1490,6 @@ export default function BtmsDashboard({
                   setCategory(catId);
                   setActiveTab("สายการแข่งขัน");
                 }}
-                onCelebrate={triggerRibbonBurst}
               />
             )}
             {/* Legacy QAworld-style PodiumView preserved (not deleted):
@@ -1513,7 +1503,6 @@ export default function BtmsDashboard({
                   setCategory(catId);
                   setActiveTab("สายการแข่งขัน");
                 }}
-                onCelebrate={triggerRibbonBurst}
               />
             )}
             */}

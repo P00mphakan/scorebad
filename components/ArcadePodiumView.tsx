@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import { OrgLogo } from "@/components/BracketTree";
+import RibbonConfetti from "@/components/RibbonConfetti";
 import {
   CATEGORIES,
   type BracketSlot,
@@ -649,9 +650,12 @@ export default function ArcadePodiumView({
   }, [podiums]);
 
   const [selection, setSelection] = useState<PodiumSelection>(defaultSelection);
+  // Fires automatically when entering/reloading Podium, and on every category switch
+  const [ribbonBurstKey, setRibbonBurstKey] = useState(1);
 
   function selectPodium(next: PodiumSelection) {
     setSelection(next);
+    setRibbonBurstKey((k) => k + 1);
     onCelebrate?.();
   }
 
@@ -963,6 +967,7 @@ export default function ArcadePodiumView({
 
   return (
     <div className="space-y-3 lg:space-y-0">
+      <RibbonConfetti triggerKey={ribbonBurstKey} />
       {/* MOBILE / TABLET STICKY TOP CATEGORY BAR (replaces desktop right sidebar card) */}
       <div className="sticky top-16 z-30 -mx-2.5 border-y border-[#ecdca8] bg-[#fffdf4]/95 px-2.5 py-2 shadow-sm backdrop-blur lg:hidden">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
