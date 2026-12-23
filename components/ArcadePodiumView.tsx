@@ -1087,32 +1087,7 @@ export default function ArcadePodiumView({
           })}
         </div>
 
-        {isAdmin && (
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#f1e4be] pt-1.5">
-            <span className="inline-flex items-center gap-1 text-[10px] font-black text-purple-900">
-              <ShieldCheck className="h-3.5 w-3.5 text-purple-700" />
-              Export สรุปผลรางวัล (Admin)
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-extrabold text-white"
-              >
-                <FileSpreadsheet className="h-3 w-3" />
-                Excel
-              </button>
-              <button
-                type="button"
-                onClick={handleExportPrintPdf}
-                className="inline-flex items-center gap-1 rounded-lg bg-purple-700 px-2.5 py-1 text-[10px] font-extrabold text-white"
-              >
-                <Printer className="h-3 w-3" />
-                PDF
-              </button>
-            </div>
-          </div>
-        )}
+        {/* Export moved to Admin Panel sidebar on mobile; desktop keeps right-hand card */}
       </div>
 
       <div className="rounded-[24px] border-2 border-[#f3e4b2] bg-gradient-to-br from-[#fffdf4] via-[#fdf7df] to-[#faefc8] p-2.5 shadow-sm sm:rounded-[28px] sm:p-5">
@@ -1307,7 +1282,7 @@ export default function ArcadePodiumView({
                       >
                         {active.silver ? active.silver.name : "รอผลการแข่งขัน"}
                       </div>
-                      <span className="mt-1 inline-block rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-black tracking-wide text-slate-100 shadow sm:text-[11px]">
+                      <span className="mt-1 inline-block whitespace-nowrap rounded-full bg-slate-900 px-2 py-0.5 text-[9.5px] font-black tracking-wide text-slate-100 shadow sm:px-2.5 sm:text-[11px]">
                         {active.silver
                           ? `2ND · ${shortOrg(active.silver.org)}`
                           : "2ND · SILVER"}
@@ -1329,7 +1304,7 @@ export default function ArcadePodiumView({
                         }}
                       >
                         <div className="pointer-events-none absolute top-1.5 h-3.5 w-[86%] rounded-full border border-white/75 bg-white/35" />
-                        <span className="rounded-full bg-white/85 px-2.5 py-0.5 text-[10px] font-black text-slate-700 shadow-2xs sm:text-[11px]">
+                        <span className="whitespace-nowrap rounded-full bg-white/85 px-2 py-0.5 text-[9.5px] font-black text-slate-700 shadow-2xs sm:px-2.5 sm:text-[11px]">
                           เหรียญเงิน
                         </span>
                       </div>
@@ -1376,7 +1351,7 @@ export default function ArcadePodiumView({
                       >
                         {active.gold ? active.gold.name : "รอผลการแข่งขัน"}
                       </div>
-                      <span className="mt-1 inline-block rounded-full bg-slate-900 px-3 py-0.5 text-[10px] font-black tracking-wide text-amber-300 shadow sm:text-[11px]">
+                      <span className="mt-1 inline-block whitespace-nowrap rounded-full bg-slate-900 px-2 py-0.5 text-[9.5px] font-black tracking-wide text-amber-300 shadow sm:px-3 sm:text-[11px]">
                         {active.gold
                           ? `1ST · ${shortOrg(active.gold.org)}${
                               active.finalScore ? ` (${active.finalScore})` : ""
@@ -1400,8 +1375,9 @@ export default function ArcadePodiumView({
                         }}
                       >
                         <div className="pointer-events-none absolute top-1.5 h-4 w-[86%] rounded-full border border-white/80 bg-white/40" />
-                        <span className="rounded-full bg-amber-950/90 px-3 py-0.5 text-[10px] font-black text-amber-200 shadow sm:text-xs">
-                          ชนะเลิศ · เหรียญทอง
+                        <span className="whitespace-nowrap rounded-full bg-amber-950/90 px-2.5 py-0.5 text-[9.5px] font-black text-amber-200 shadow sm:px-3 sm:text-xs">
+                          <span className="sm:hidden">เหรียญทอง</span>
+                          <span className="hidden sm:inline">ชนะเลิศ · เหรียญทอง</span>
                         </span>
                       </div>
                     </div>
@@ -1459,8 +1435,9 @@ export default function ArcadePodiumView({
                         </div>
                       )}
 
-                      <span className="mt-1 inline-block rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-black tracking-wide text-orange-200 shadow sm:text-[11px]">
-                        3RD &amp; 4TH · BRONZE
+                      <span className="mt-1 inline-block whitespace-nowrap rounded-full bg-slate-900 px-2 py-0.5 text-[9px] font-black tracking-wide text-orange-200 shadow sm:px-2.5 sm:text-[11px]">
+                        <span className="sm:hidden">3RD–4TH</span>
+                        <span className="hidden sm:inline">3RD &amp; 4TH · BRONZE</span>
                       </span>
                     </div>
 
@@ -1479,7 +1456,7 @@ export default function ArcadePodiumView({
                         }}
                       >
                         <div className="pointer-events-none absolute top-1.5 h-3.5 w-[86%] rounded-full border border-white/75 bg-white/35" />
-                        <span className="rounded-full bg-orange-100/95 px-2 py-0.5 text-[9px] font-black text-orange-900 shadow-2xs sm:text-[10px]">
+                        <span className="whitespace-nowrap rounded-full bg-orange-100/95 px-1.5 py-0.5 text-[9px] font-black text-orange-900 shadow-2xs sm:px-2 sm:text-[10px]">
                           เหรียญทองแดงร่วม
                         </span>
                       </div>

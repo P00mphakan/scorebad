@@ -11,6 +11,7 @@ import {
   Clock3,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   GitBranch,
   Lock,
   LogIn,
@@ -20,6 +21,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Printer,
   Radio,
   RotateCcw,
   Search,
@@ -42,6 +44,7 @@ import ArcadePodiumView from "@/components/ArcadePodiumView";
 // Preserved QAworld-style PodiumView (kept in codebase, disabled for now):
 // import PodiumView from "@/components/PodiumView";
 import { getBangkokNowParts, parseThaiDateNum } from "@/lib/checkin-gate";
+import { exportPodiumCsv, exportPodiumPrintPdf } from "@/lib/podium-export";
 import { ORG_LOGOS } from "@/lib/logos";
 import {
   CATEGORIES,
@@ -1247,6 +1250,35 @@ export default function BtmsDashboard({
                     <ShieldCheck className="h-4 w-4 shrink-0 text-sky-300" />
                     จัดการผู้ใช้/สิทธิ์
                   </Link>
+                  <div className="mt-1.5 rounded-xl border border-white/10 bg-white/5 p-2">
+                    <p className="mb-1.5 px-1.5 text-[10px] font-bold text-amber-200/90">
+                      Export สรุปผลรางวัลทุกประเภท
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          exportPodiumCsv(matches, orgNames, orgShorts);
+                          setMobileMenu(false);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600/90 px-2 py-1.5 text-[11px] font-bold text-white transition hover:bg-emerald-500"
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
+                        Excel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          exportPodiumPrintPdf(matches, orgNames, orgShorts);
+                          setMobileMenu(false);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-purple-600/90 px-2 py-1.5 text-[11px] font-bold text-white transition hover:bg-purple-500"
+                      >
+                        <Printer className="h-3.5 w-3.5 shrink-0" />
+                        PDF
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
