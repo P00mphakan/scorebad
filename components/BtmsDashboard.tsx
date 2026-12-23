@@ -1392,7 +1392,7 @@ export default function BtmsDashboard({
                         {orgDirectory.length} หน่วยงาน · {uniqueAthletesCount} นักกีฬา
                       </p>
                       <p className="text-xs text-purple-100">
-                        {Object.keys(ORG_LOGOS).length - 2} โลโก้ทางการ · 9 ประเภท
+                        9 ประเภทการแข่งขัน
                       </p>
                     </div>
                   </div>
