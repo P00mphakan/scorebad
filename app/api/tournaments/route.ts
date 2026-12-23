@@ -43,12 +43,16 @@ export async function POST(req: Request) {
     teamDates?: string[];
     pairDates?: string[];
     setActive?: boolean;
+    templateFromId?: string;
   };
   if (!body.name?.trim() || !body.season?.trim()) {
     return NextResponse.json({ error: "กรุณาระบุชื่อรายการและปี พ.ศ." }, { status: 400 });
   }
 
   const existing = await readTournaments();
+  const sourceTemplate = body.templateFromId
+    ? existing.find((t) => t.id === body.templateFromId)
+    : undefined;
   const id = `cmu-${body.season.trim()}-${crypto.randomBytes(3).toString("hex")}`;
   const created: TournamentRecord = {
     id,
@@ -57,7 +61,8 @@ export async function POST(req: Request) {
     status: body.setActive ? "active" : "draft",
     teamDates: body.teamDates ?? [],
     pairDates: body.pairDates ?? [],
-    checkinDisplayMode: "day_play",
+    checkinDisplayMode: sourceTemplate?.checkinDisplayMode ?? "day_play",
+    templateFromId: sourceTemplate?.id,
     createdAt: new Date().toISOString(),
   };
 
@@ -113,19 +118,49 @@ export async function PATCH(req: Request) {
       t.id === body.id ? { ...t, checkinDisplayMode: mode } : t
     );
   } else if (body.action === "archive") {
-    // Capture historical snapshot of finished matches & champions
+    // Capture historical snapshot of finished matches, champions & full 1st–4th podiums
     const matches = hydrateMatches(await readOverlaysAsync()).filter((m) => m.status !== "bye");
     const champions: { category: string; winner: string; org: string }[] = [];
+    const podiums: {
+      category: string;
+      gold?: { name: string; org: string };
+      silver?: { name: string; org: string };
+      bronze: { name: string; org: string }[];
+    }[] = [];
     for (const c of CATEGORIES) {
       const catMatches = matches.filter((m) => m.category === c.id);
       const maxRound = Math.max(...catMatches.map((m) => m.roundIndex), 0);
       const finalMatch = catMatches.find((m) => m.roundIndex === maxRound);
-      if (finalMatch?.winnerSlot) {
-        champions.push({
-          category: c.shortName,
-          winner: finalMatch.winnerSlot.name,
-          org: finalMatch.winnerSlot.org,
-        });
+      const semiMatches = catMatches
+        .filter((m) => m.roundIndex === maxRound - 1)
+        .sort((a, b) => a.matchNumber - b.matchNumber);
+
+      let gold: { name: string; org: string } | undefined;
+      let silver: { name: string; org: string } | undefined;
+      if (finalMatch?.status === "finished" && finalMatch.winner) {
+        const gSlot = finalMatch.winner === "A" ? finalMatch.teamA : finalMatch.teamB;
+        const sSlot = finalMatch.winner === "A" ? finalMatch.teamB : finalMatch.teamA;
+        if (gSlot && !gSlot.isBye) {
+          gold = { name: gSlot.name, org: gSlot.org };
+          champions.push({ category: c.shortName, winner: gSlot.name, org: gSlot.org });
+        }
+        if (sSlot && !sSlot.isBye) {
+          silver = { name: sSlot.name, org: sSlot.org };
+        }
+      }
+
+      const bronze: { name: string; org: string }[] = [];
+      for (const sm of semiMatches) {
+        if (sm.status === "finished" && sm.winner) {
+          const loser = sm.winner === "A" ? sm.teamB : sm.teamA;
+          if (loser && !loser.isBye) {
+            bronze.push({ name: loser.name, org: loser.org });
+          }
+        }
+      }
+
+      if (gold || silver || bronze.length > 0) {
+        podiums.push({ category: c.shortName, gold, silver, bronze });
       }
     }
     next = existing.map((t) =>
@@ -138,6 +173,7 @@ export async function PATCH(req: Request) {
               totalMatches: matches.length,
               finishedMatches: matches.filter((m) => m.status === "finished").length,
               champions,
+              podiums,
             },
           }
         : t

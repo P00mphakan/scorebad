@@ -105,12 +105,19 @@ export type TournamentRecord = {
   teamDates: string[];
   pairDates: string[];
   checkinDisplayMode?: CheckinDisplayMode; // default "day_play"
+  templateFromId?: string;
   createdAt: string;
   archivedAt?: string;
   summary?: {
     totalMatches: number;
     finishedMatches: number;
     champions: { category: string; winner: string; org: string }[];
+    podiums?: {
+      category: string;
+      gold?: { name: string; org: string };
+      silver?: { name: string; org: string };
+      bronze: { name: string; org: string }[];
+    }[];
   };
 };
 

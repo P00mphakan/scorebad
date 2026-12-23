@@ -38,6 +38,9 @@ import BracketTree, {
   OrgLogo,
   formatThaiDate,
 } from "@/components/BracketTree";
+import ArcadePodiumView from "@/components/ArcadePodiumView";
+// Preserved QAworld-style PodiumView (kept in codebase, disabled for now):
+// import PodiumView from "@/components/PodiumView";
 import { getBangkokNowParts, parseThaiDateNum } from "@/lib/checkin-gate";
 import { ORG_LOGOS } from "@/lib/logos";
 import {
@@ -58,6 +61,7 @@ type TabId =
   | "สายการแข่งขัน"
   | "ผลการแข่งขัน"
   | "ตารางการแข่งขัน"
+  | "Podium"
   | "ข้อมูลทีม"
   | "ค้นหานักกีฬา";
 
@@ -1129,6 +1133,7 @@ export default function BtmsDashboard({
                     [GitBranch, "สายการแข่งขัน"],
                     [Activity, "ผลการแข่งขัน"],
                     [CalendarDays, "ตารางการแข่งขัน"],
+                    [Trophy, "Podium"],
                   ] as const
                 ).map(([Icon, label]) => (
                   <button
@@ -1349,9 +1354,17 @@ export default function BtmsDashboard({
             </div>
           </header>
 
-          <div className="mx-auto max-w-[1560px] space-y-5 p-4 md:p-8">
-            {/* Hero Banner with CMU Logo */}
-            <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#2c1a57] via-[#5c3b96] to-[#2e6f5e] p-6 text-white shadow-xl shadow-purple-950/15 md:p-8">
+          <div
+            className={`mx-auto max-w-[1560px] space-y-5 ${
+              activeTab === "Podium" ? "p-2.5 pt-2 md:p-8" : "p-4 md:p-8"
+            }`}
+          >
+            {/* Hero Banner with CMU Logo (hidden on mobile Podium view) */}
+            <section
+              className={`${
+                activeTab === "Podium" ? "hidden md:block" : ""
+              } relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#2c1a57] via-[#5c3b96] to-[#2e6f5e] p-6 text-white shadow-xl shadow-purple-950/15 md:p-8`}
+            >
               <div className="absolute -right-10 -top-16 h-64 w-64 rounded-full border-[35px] border-white/10" />
               <div className="relative flex flex-col justify-between gap-5 md:flex-row md:items-center">
                 <div className="flex items-center gap-4 md:gap-5">
@@ -1412,8 +1425,12 @@ export default function BtmsDashboard({
               </div>
             </section>
 
-            {/* Real stats */}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {/* Real stats (hidden on mobile Podium view) */}
+            <div
+              className={`${
+                activeTab === "Podium" ? "hidden md:grid" : "grid"
+              } grid-cols-2 gap-3 md:grid-cols-4`}
+            >
               {[
                 [Trophy, "แมตช์แข่งขันจริง (ไม่นับ Bye)", stats.total, "text-purple-700 bg-purple-50"],
                 [Radio, "กำลังแข่งขัน", stats.live, "text-emerald-700 bg-emerald-50"],
@@ -1433,32 +1450,63 @@ export default function BtmsDashboard({
               ))}
             </div>
 
-            {/* Primary Tabs (compact mobile shortcut bar; desktop uses grouped sidebar) */}
-            <div className="flex gap-2 overflow-x-auto pb-1 md:hidden">
-              {(
-                [
-                  "สายการแข่งขัน",
-                  "ผลการแข่งขัน",
-                  "ตารางการแข่งขัน",
-                  "ข้อมูลทีม",
-                  "ค้นหานักกีฬา",
-                ] as TabId[]
-              ).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setActiveTab(t)}
-                  className={`whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-bold transition ${
-                    activeTab === t
-                      ? "bg-purple-700 text-white shadow-md"
-                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
+            {/* Primary Tabs (compact mobile shortcut bar; hidden on mobile Podium view) */}
+            {activeTab !== "Podium" && (
+              <div className="flex gap-2 overflow-x-auto pb-1 md:hidden">
+                {(
+                  [
+                    "สายการแข่งขัน",
+                    "ผลการแข่งขัน",
+                    "ตารางการแข่งขัน",
+                    "Podium",
+                    "ข้อมูลทีม",
+                    "ค้นหานักกีฬา",
+                  ] as TabId[]
+                ).map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setActiveTab(t)}
+                    className={`whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                      activeTab === t
+                        ? "bg-purple-700 text-white shadow-md"
+                        : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            {/* TAB 1: BRACKET WITH SVG CONNECTORS */}
+            {/* TAB: PODIUM (Arcade Theme; previous QAworld PodiumView kept in components/PodiumView.tsx) */}
+            {activeTab === "Podium" && (
+              <ArcadePodiumView
+                matches={matches}
+                orgLogos={orgLogos}
+                orgNames={orgNames}
+                orgShorts={orgShorts}
+                isAdmin={user?.role === "admin"}
+                onJumpToBracket={(catId) => {
+                  setCategory(catId);
+                  setActiveTab("สายการแข่งขัน");
+                }}
+              />
+            )}
+            {/* Legacy QAworld-style PodiumView preserved (not deleted):
+            {activeTab === "Podium" && (
+              <PodiumView
+                matches={matches}
+                orgLogos={orgLogos}
+                orgNames={orgNames}
+                orgShorts={orgShorts}
+                onJumpToBracket={(catId) => {
+                  setCategory(catId);
+                  setActiveTab("สายการแข่งขัน");
+                }}
+              />
+            )}
+            */}
+
             {activeTab === "สายการแข่งขัน" && (
               <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm md:p-6">
                 <div ref={categorySentinelRef} className="h-px w-full" aria-hidden="true" />

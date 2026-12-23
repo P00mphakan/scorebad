@@ -61,6 +61,7 @@ export default function ManageAdmin({
   const [tName, setTName] = useState("");
   const [tSeason, setTSeason] = useState("");
   const [tSetActive, setTSetActive] = useState(false);
+  const [tTemplateFromId, setTTemplateFromId] = useState<string | null>(null);
 
   // Import staging form
   const [importText, setImportText] = useState("");
@@ -162,6 +163,7 @@ export default function ManageAdmin({
           name: tName,
           season: tSeason,
           setActive: tSetActive,
+          templateFromId: tTemplateFromId ?? undefined,
         }),
       });
       const data = (await res.json()) as { tournaments?: TournamentRecord[]; error?: string };
@@ -173,6 +175,7 @@ export default function ManageAdmin({
       setTName("");
       setTSeason("");
       setTSetActive(false);
+      setTTemplateFromId(null);
       setMsg({ type: "ok", text: "สร้างรายการแข่งขันใหม่เรียบร้อยแล้ว" });
     } finally {
       setBusy(false);
@@ -584,10 +587,18 @@ export default function ManageAdmin({
             })()}
 
             <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="mb-3 flex items-center gap-2 text-base font-black">
+              <h2 className="mb-1 flex items-center gap-2 text-base font-black">
                 <Trophy className="h-5 w-5 text-purple-700" />
                 สร้างรายการแข่งขัน (Tournament) ใหม่
               </h2>
+              <p className="mb-3 text-xs text-slate-500">
+                ใช้โครงสร้างมาตรฐานเดียวกัน (9 ประเภท · กติกาคะแนนทีม/คู่ · โพเดียมอันดับ 1–4 · สนามแข่งและระบบ Check-in)
+                {tTemplateFromId && (
+                  <span className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-800">
+                    คัดลอกรูปแบบจาก {tTemplateFromId}
+                  </span>
+                )}
+              </p>
               <form onSubmit={createTournament} className="grid gap-3 md:grid-cols-[2fr_1fr_auto]">
                 <input
                   required
@@ -663,6 +674,26 @@ export default function ManageAdmin({
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextYear = /^\d{4}$/.test(t.season)
+                            ? String(Number(t.season) + 1)
+                            : "";
+                          const nextName =
+                            nextYear && t.name.includes(t.season)
+                              ? t.name.replace(t.season, nextYear)
+                              : `${t.name} (ครั้งถัดไป)`;
+                          setTName(nextName);
+                          setTSeason(nextYear);
+                          setTTemplateFromId(t.id);
+                          setTSetActive(false);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-800 hover:bg-purple-100"
+                      >
+                        + ใช้รูปแบบนี้สร้างครั้งถัดไป
+                      </button>
                       {t.status !== "active" && (
                         <button
                           type="button"
