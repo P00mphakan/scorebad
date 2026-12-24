@@ -23,7 +23,6 @@ export const ORG_LOGOS: Record<string, string> = {
   ICDI: "/logos/ICDI.png",
   RIHES: "/logos/RIHES.png",
   REG: "/logos/REG.png",
-  ACCL: "/logos/ACCL.png",
   MC: "/logos/ACCL.png",
   OOU: "/cmu-logo.png",
 };
