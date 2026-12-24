@@ -45,6 +45,7 @@ import ArcadePodiumView from "@/components/ArcadePodiumView";
 // Preserved QAworld-style PodiumView (kept in codebase, disabled for now):
 // import PodiumView from "@/components/PodiumView";
 import { getBangkokNowParts, parseThaiDateNum } from "@/lib/checkin-gate";
+import { getOrgRoster } from "@/lib/data/rosters";
 import { exportPodiumCsv, exportPodiumPrintPdf } from "@/lib/podium-export";
 import { ORG_LOGOS } from "@/lib/logos";
 import {
@@ -153,6 +154,7 @@ export default function BtmsDashboard({
   const [orgSaveMsg, setOrgSaveMsg] = useState<string | null>(null);
   const [savingOrg, setSavingOrg] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>("สายการแข่งขัน");
+  const [selectedOrgCode, setSelectedOrgCode] = useState<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get("tab") as TabId | null;
@@ -1910,6 +1912,162 @@ export default function BtmsDashboard({
             {/* TAB 4: ORGANIZATIONS / TEAMS */}
             {activeTab === "ข้อมูลทีม" && (
               <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+                {selectedOrgCode ? (() => {
+                  const orgObj = orgDirectory.find((o) => o.code === selectedOrgCode);
+                  const displayShort = orgShorts[selectedOrgCode] || selectedOrgCode;
+                  const displayFull = orgObj?.name ?? orgNames[selectedOrgCode] ?? getOrgFullName(selectedOrgCode);
+                  const { teams, individuals } = getOrgRoster(selectedOrgCode);
+                  const groupedInd = CATEGORIES.filter((c) => !c.isTeam)
+                    .map((cat) => ({
+                      cat,
+                      items: individuals.filter((i) => i.category === cat.id),
+                    }))
+                    .filter((g) => g.items.length > 0);
+                  const totalTeamMembers = teams.reduce((sum, t) => sum + t.members.length, 0);
+
+                  return (
+                    <div className="space-y-5">
+                      {/* Header Bar with Back Button */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrgCode(null)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-purple-300 hover:bg-purple-50 hover:text-purple-800"
+                          >
+                            ← กลับหน้ารวมหน่วยงาน
+                          </button>
+                          <OrgLogo org={selectedOrgCode} logos={orgLogos} size="md" />
+                          <div className="min-w-0">
+                            <h2 className="text-base font-black text-slate-900 sm:text-lg">
+                              {displayFull}
+                            </h2>
+                            <p className="text-xs font-semibold text-purple-700">
+                              {displayShort} · ประเภททีม {teams.length} ทีม ({totalTeamMembers} คน) · ประเภทบุคคล/คู่ {individuals.length} คู่
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuery(selectedOrgCode);
+                            setActiveTab("ค้นหานักกีฬา");
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-800 transition hover:bg-purple-100"
+                        >
+                          <Search className="h-3.5 w-3.5" />
+                          ดูตารางแข่งของสังกัดนี้
+                        </button>
+                      </div>
+
+                      {/* Section 1: TEAM Rosters */}
+                      <div className="space-y-3">
+                        <h3 className="flex items-center gap-2 text-sm font-black text-slate-900">
+                          <span className="rounded-lg bg-purple-100 px-2 py-0.5 text-xs font-black text-purple-800">
+                            TEAM
+                          </span>
+                          รายชื่อนักกีฬาประเภททีม ({teams.length} ทีม)
+                        </h3>
+                        {teams.length === 0 ? (
+                          <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-500">
+                            สังกัดนี้ไม่มีรายชื่อสมัครในประเภททีม
+                          </div>
+                        ) : (
+                          <div className="grid gap-3 md:grid-cols-2">
+                            {teams.map((t) => (
+                              <div
+                                key={t.teamCode}
+                                className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4"
+                              >
+                                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-sm font-black text-purple-900">
+                                    ทีม {t.teamCode}
+                                  </span>
+                                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">
+                                    {t.members.length} คน
+                                  </span>
+                                </div>
+                                {t.uncertainNote && (
+                                  <p className="mb-2 rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                                    หมายเหตุ: {t.uncertainNote}
+                                  </p>
+                                )}
+                                <ol className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                  {t.members.map((member, idx) => (
+                                    <li
+                                      key={`${t.teamCode}-${idx}-${member}`}
+                                      className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                                    >
+                                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-purple-100 text-[10px] font-black text-purple-800">
+                                        {idx + 1}
+                                      </span>
+                                      <span className="truncate">{member}</span>
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Section 2: INDIVIDUAL / DOUBLES / OPEN Rosters */}
+                      <div className="space-y-3">
+                        <h3 className="flex items-center gap-2 text-sm font-black text-slate-900">
+                          <span className="rounded-lg bg-emerald-100 px-2 py-0.5 text-xs font-black text-emerald-800">
+                            INDIVIDUAL
+                          </span>
+                          รายชื่อนักกีฬาประเภทบุคคล / คู่ และ Open ({individuals.length} คู่)
+                        </h3>
+                        {groupedInd.length === 0 ? (
+                          <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-500">
+                            สังกัดนี้ไม่มีรายชื่อสมัครในประเภทบุคคล / คู่
+                          </div>
+                        ) : (
+                          <div className="grid gap-3 md:grid-cols-2">
+                            {groupedInd.map(({ cat, items }) => (
+                              <div
+                                key={cat.id}
+                                className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4"
+                              >
+                                <div className="mb-2.5 flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-black text-amber-300">
+                                      {cat.shortName}
+                                    </span>
+                                    <span className="text-sm font-black text-slate-900">
+                                      {cat.name}
+                                    </span>
+                                  </div>
+                                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">
+                                    {items.length} คู่
+                                  </span>
+                                </div>
+                                <div className="space-y-1.5">
+                                  {items.map((item, idx) => (
+                                    <div
+                                      key={`${cat.id}-${idx}-${item.pairName}`}
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                                    >
+                                      <span>{item.pairName}</span>
+                                      {item.seed && (
+                                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-900">
+                                          {item.seed}
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  <>
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="flex items-center gap-2 text-lg font-black">
                     <Users className="h-5 w-5 text-purple-700" />
@@ -1932,10 +2090,7 @@ export default function BtmsDashboard({
                       >
                         <button
                           type="button"
-                          onClick={() => {
-                            setQuery(org.code);
-                            setActiveTab("ค้นหานักกีฬา");
-                          }}
+                          onClick={() => setSelectedOrgCode(org.code)}
                           className="flex min-w-0 flex-1 items-center gap-3 text-left"
                         >
                           <OrgLogo org={org.code} logos={orgLogos} size="md" />
@@ -1979,6 +2134,8 @@ export default function BtmsDashboard({
                     );
                   })}
                 </div>
+                  </>
+                )}
               </section>
             )}
 

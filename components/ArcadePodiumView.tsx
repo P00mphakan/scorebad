@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { OrgLogo } from "@/components/BracketTree";
 import RibbonConfetti from "@/components/RibbonConfetti";
+import { getTeamRosterByTeamCode } from "@/lib/data/rosters";
 import {
   CATEGORIES,
   type BracketSlot,
@@ -382,9 +383,11 @@ function computeCategoryPodium(
   };
 }
 
-/** Extract actual competing athlete names for individual/doubles/open slots only (TEAM has no per-player roster yet) */
+/** Extract actual competing athlete names: TEAM uses official TEAM_ROSTERS by teamCode; individual/doubles/open uses match slot names */
 function getCompetingAthletes(slot: BracketSlot, isTeam: boolean): string[] {
-  if (isTeam) return [];
+  if (isTeam) {
+    return getTeamRosterByTeamCode(slot.name);
+  }
   return slot.name
     .split("-")
     .map((s) => s.replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim())
@@ -1588,11 +1591,13 @@ export default function ArcadePodiumView({
                             <span>{row.awardTitle}</span>
                           </div>
 
-                          {/* Actual Competing Athletes (Individual / Doubles / Open ONLY) */}
-                          {!active.meta.isTeam && athletes.length > 0 && (
+                          {/* Actual Competing Athletes (TEAM roster by teamCode, or Individual / Doubles / Open pair names) */}
+                          {athletes.length > 0 && (
                             <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-11">
                               <span className="text-[10px] font-extrabold text-slate-400">
-                                นักกีฬาที่ลงแข่ง:
+                                {active.meta.isTeam
+                                  ? `รายชื่อนักกีฬาในทีม (${athletes.length} คน):`
+                                  : "นักกีฬาที่ลงแข่ง:"}
                               </span>
                               {athletes.map((name) => (
                                 <span
