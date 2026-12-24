@@ -12,10 +12,11 @@ import {
   Smartphone,
   X,
 } from 'lucide-react';
-import type { OverlayState } from '@/lib/overlay/types';
+import type { OverlayLayer, OverlayState } from '@/lib/overlay/types';
 import {
   canvasToBlob,
   renderCompositeCanvas,
+  renderMultiLayerCompositeCanvas,
   renderTransparentStickerCanvas,
   shareOrDownloadImage,
   triggerDirectDownload,
@@ -25,6 +26,7 @@ interface ExportModalProps {
   open: boolean;
   photo: HTMLImageElement | HTMLCanvasElement | null;
   state: OverlayState;
+  layers?: OverlayLayer[];
   orgLogos?: Record<string, HTMLImageElement>;
   onClose: () => void;
 }
@@ -41,6 +43,7 @@ export default function ExportModal({
   open,
   photo,
   state,
+  layers,
   orgLogos,
   onClose,
 }: ExportModalProps) {
@@ -77,7 +80,16 @@ export default function ExportModal({
     const timer = window.setTimeout(async () => {
       if (cancelled) return;
       try {
-        const compCanvas = renderCompositeCanvas(photo, state, { orgLogos });
+        const compCanvas =
+          layers && layers.length > 0
+            ? renderMultiLayerCompositeCanvas(
+                photo,
+                state.match,
+                state.podium,
+                layers,
+                { orgLogos }
+              )
+            : renderCompositeCanvas(photo, state, { orgLogos });
         const compBlob = await canvasToBlob(compCanvas, 'image/jpeg', 0.94);
         if (cancelled) return;
         const compFilename = `${baseFilename}.jpg`;

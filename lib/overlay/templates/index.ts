@@ -16,6 +16,13 @@ import {
   medalSilverTemplate,
   medalBronzeTemplate,
 } from './medalStickers';
+import {
+  fitnessCardTemplate,
+  fitnessHrTemplate,
+  fitnessCalTemplate,
+  fitnessActivityTemplate,
+  fitnessTextTemplate,
+} from './fitnessWidgets';
 
 export type { DrawContextOptions, TemplateDefinition } from './helpers';
 
@@ -33,6 +40,11 @@ export const TEMPLATES: TemplateDefinition[] = [
   medalGoldTemplate,
   medalSilverTemplate,
   medalBronzeTemplate,
+  fitnessCardTemplate,
+  fitnessHrTemplate,
+  fitnessCalTemplate,
+  fitnessActivityTemplate,
+  fitnessTextTemplate,
 ];
 
 export const TEMPLATE_MAP: Record<TemplateId, TemplateDefinition> = {
@@ -49,6 +61,11 @@ export const TEMPLATE_MAP: Record<TemplateId, TemplateDefinition> = {
   'medal-gold': medalGoldTemplate,
   'medal-silver': medalSilverTemplate,
   'medal-bronze': medalBronzeTemplate,
+  'fitness-card': fitnessCardTemplate,
+  'fitness-hr': fitnessHrTemplate,
+  'fitness-cal': fitnessCalTemplate,
+  'fitness-activity': fitnessActivityTemplate,
+  'fitness-text': fitnessTextTemplate,
 };
 
 export function getTemplate(id: TemplateId): TemplateDefinition {

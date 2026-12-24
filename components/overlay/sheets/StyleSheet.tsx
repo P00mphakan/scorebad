@@ -103,10 +103,10 @@ export default function StyleSheet({
         </div>
         <input
           type="range"
-          min={40}
-          max={150}
+          min={15}
+          max={300}
           step={1}
-          value={scalePercent}
+          value={Math.min(300, Math.max(15, scalePercent))}
           onChange={(e) => onChangeScale(Number(e.target.value) / 100)}
           className="h-2 w-full cursor-pointer appearance-none rounded-full bg-slate-200 accent-purple-700"
         />

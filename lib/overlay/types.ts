@@ -17,6 +17,16 @@ export interface GameScorePair {
   b: number;
 }
 
+export interface FitnessTelemetryData {
+  activityLabel: string;
+  avgHrBpm: number;
+  maxHrBpm: number;
+  caloriesKcal: number;
+  calorieGoalKcal: number;
+  durationMin: number;
+  venueTag: string;
+}
+
 export interface MatchOverlayData {
   id?: string;
   tournamentMode: TournamentTitleMode;
@@ -37,6 +47,7 @@ export interface MatchOverlayData {
   gearTag?: string;
   showTotalPoints?: boolean;
   status?: 'pending' | 'live' | 'finished' | 'bye';
+  fitness?: FitnessTelemetryData;
 }
 
 export interface FieldVisibility {
@@ -65,7 +76,32 @@ export type TemplateId =
   | 'podium-glass'
   | 'medal-gold'
   | 'medal-silver'
-  | 'medal-bronze';
+  | 'medal-bronze'
+  | 'fitness-card'
+  | 'fitness-hr'
+  | 'fitness-cal'
+  | 'fitness-activity'
+  | 'fitness-text';
+
+export function isFitnessTemplate(id: TemplateId): boolean {
+  return (
+    id === 'fitness-card' ||
+    id === 'fitness-hr' ||
+    id === 'fitness-cal' ||
+    id === 'fitness-activity' ||
+    id === 'fitness-text'
+  );
+}
+
+export interface OverlayLayer {
+  id: string;
+  name: string;
+  templateId: TemplateId;
+  visible: boolean;
+  style: StyleConfig;
+  visibility: FieldVisibility;
+  transform: OverlayTransform;
+}
 
 export interface PodiumWinnerEntry {
   abbr: string;
@@ -142,6 +178,16 @@ export const ACCENT_PRESETS: AccentPreset[] = [
   { id: 'black', label: 'Matte Black', hex: '#111111' },
 ];
 
+export const DEFAULT_FITNESS_DATA: FitnessTelemetryData = {
+  activityLabel: 'BADMINTON',
+  avgHrBpm: 152,
+  maxHrBpm: 178,
+  caloriesKcal: 485,
+  calorieGoalKcal: 600,
+  durationMin: 45,
+  venueTag: 'CMU Gym',
+};
+
 export const DEFAULT_MATCH_DATA: MatchOverlayData = {
   id: 'sample-36',
   tournamentMode: 'cmu',
@@ -177,6 +223,7 @@ export const DEFAULT_MATCH_DATA: MatchOverlayData = {
   gearTag: '',
   showTotalPoints: false,
   status: 'finished',
+  fitness: DEFAULT_FITNESS_DATA,
 };
 
 export const DEFAULT_FIELD_VISIBILITY: FieldVisibility = {

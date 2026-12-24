@@ -1,4 +1,10 @@
-import { OverlayState, ThemeMode } from './types';
+import type {
+  CategoryPodium,
+  MatchOverlayData,
+  OverlayLayer,
+  OverlayState,
+  ThemeMode,
+} from './types';
 import { drawTemplate, measureTemplate } from './templates';
 
 export interface OverlayPlacement {
@@ -144,6 +150,109 @@ function getSourceDimensions(photo: HTMLImageElement | HTMLCanvasElement): {
     width: photo.width || 1080,
     height: photo.height || 1350,
   };
+}
+
+export function layerToOverlayState(
+  layer: OverlayLayer,
+  match: MatchOverlayData,
+  podium?: CategoryPodium | null
+): OverlayState {
+  return {
+    templateId: layer.templateId,
+    match,
+    visibility: layer.visibility,
+    style: layer.style,
+    transform: layer.transform,
+    podium: podium ?? null,
+  };
+}
+
+/**
+ * Multi-layer full-resolution composite export: renders original photo + edge scrim
+ * + EVERY visible layer in Z-order at its exact normalized (x, y, scale).
+ */
+export function renderMultiLayerCompositeCanvas(
+  photo: HTMLImageElement | HTMLCanvasElement,
+  match: MatchOverlayData,
+  podium: CategoryPodium | null | undefined,
+  layers: OverlayLayer[],
+  optionsOrMaxEdge?: number | CompositeExportOptions
+): HTMLCanvasElement {
+  const { width: srcW, height: srcH } = getSourceDimensions(photo);
+
+  let orgLogos: Record<string, HTMLImageElement> | undefined;
+  let explicitMaxEdge: number | undefined;
+  let maxPixels: number;
+
+  if (typeof optionsOrMaxEdge === 'number') {
+    explicitMaxEdge = Math.max(256, optionsOrMaxEdge);
+    maxPixels = isMobileOrTabletDevice() ? MOBILE_MAX_PIXELS : DESKTOP_MAX_PIXELS;
+  } else {
+    orgLogos = optionsOrMaxEdge?.orgLogos;
+    explicitMaxEdge = optionsOrMaxEdge?.maxEdge;
+    maxPixels =
+      optionsOrMaxEdge?.maxPixels ??
+      (isMobileOrTabletDevice() ? MOBILE_MAX_PIXELS : DESKTOP_MAX_PIXELS);
+  }
+
+  let scale = 1;
+  if (explicitMaxEdge && Math.max(srcW, srcH) > explicitMaxEdge) {
+    scale = Math.min(scale, explicitMaxEdge / Math.max(srcW, srcH, 1));
+  }
+  const totalPixels = srcW * srcH;
+  if (totalPixels > maxPixels && totalPixels > 0) {
+    scale = Math.min(scale, Math.sqrt(maxPixels / totalPixels));
+  }
+
+  const outW = Math.max(1, Math.round(srcW * scale));
+  const outH = Math.max(1, Math.round(srcH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(photo, 0, 0, outW, outH);
+
+  const visibleLayers = layers.filter((l) => l.visible);
+  for (const layer of visibleLayers) {
+    if (layer.style.edgeScrim > 0) {
+      drawEdgeScrim(
+        ctx,
+        outW,
+        outH,
+        layer.style.edgeScrim,
+        layer.style.themeMode,
+        layer.transform.y
+      );
+    }
+  }
+
+  for (const layer of visibleLayers) {
+    const layerState = layerToOverlayState(layer, match, podium);
+    const placement = computeOverlayPlacement(outW, outH, layerState);
+    ctx.save();
+    ctx.translate(placement.originX, placement.originY);
+    ctx.scale(placement.scale, placement.scale);
+    drawTemplate(ctx, layerState.templateId, layerState, {
+      isTransparentExport: false,
+      backgroundCanvas: canvas,
+      overlayRectInBg: {
+        x: placement.originX,
+        y: placement.originY,
+        w: placement.drawWidth,
+        h: placement.drawHeight,
+      },
+      orgLogos,
+    });
+    ctx.restore();
+  }
+
+  return canvas;
 }
 
 /**

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
 import {
   TEMPLATES,
@@ -8,11 +8,12 @@ import {
   measureTemplate,
   type TemplateDefinition,
 } from '@/lib/overlay/templates';
-import type {
-  OverlayState,
-  RailSide,
-  SnapPosition,
-  TemplateId,
+import {
+  isFitnessTemplate,
+  type OverlayState,
+  type RailSide,
+  type SnapPosition,
+  type TemplateId,
 } from '@/lib/overlay/types';
 
 interface TemplateSheetProps {
@@ -20,6 +21,9 @@ interface TemplateSheetProps {
   fontsReady: number;
   orgLogos?: Record<string, HTMLImageElement>;
   podiumEligible: boolean;
+  addingWidgetMode?: boolean;
+  highlightGlow?: boolean;
+  onCancelAddWidget?: () => void;
   onSelectTemplate: (id: TemplateId) => void;
   onSnapPosition: (snap: SnapPosition) => void;
   onChangeRailSide: (side: RailSide) => void;
@@ -162,20 +166,97 @@ function TemplateThumb({
   );
 }
 
+type TemplateGroup = 'all' | 'score' | 'fitness' | 'medal';
+
+const TEMPLATE_GROUPS: Array<{ id: TemplateGroup; label: string }> = [
+  { id: 'all', label: 'ทั้งหมด' },
+  { id: 'score', label: 'สกอร์บอร์ด' },
+  { id: 'fitness', label: 'Fitness / HR' },
+  { id: 'medal', label: 'เหรียญ / Podium' },
+];
+
 export default function TemplateSheet({
   state,
   fontsReady,
   orgLogos,
   podiumEligible,
+  addingWidgetMode = false,
+  highlightGlow = false,
+  onCancelAddWidget,
   onSelectTemplate,
   onSnapPosition,
   onChangeRailSide,
 }: TemplateSheetProps) {
+  const [group, setGroup] = useState<TemplateGroup>('all');
+
+  const visibleTemplates = TEMPLATES.filter((tpl) => {
+    if (group === 'all') return true;
+    if (group === 'fitness') return isFitnessTemplate(tpl.id);
+    if (group === 'medal') {
+      return (
+        tpl.id === 'podium-glass' ||
+        tpl.id === 'medal-gold' ||
+        tpl.id === 'medal-silver' ||
+        tpl.id === 'medal-bronze'
+      );
+    }
+    return (
+      !isFitnessTemplate(tpl.id) &&
+      tpl.id !== 'podium-glass' &&
+      tpl.id !== 'medal-gold' &&
+      tpl.id !== 'medal-silver' &&
+      tpl.id !== 'medal-bronze'
+    );
+  });
+
   return (
-    <div className="space-y-3 pb-1 font-['Prompt',sans-serif]">
-      {/* Horizontal Scrollable Thumbnail Strip of All 13 Templates */}
-      <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
-        {TEMPLATES.map((tpl) => {
+    <div className="space-y-2.5 pb-1 font-['Prompt',sans-serif]">
+      {/* Add-Widget Mode Indicator */}
+      {addingWidgetMode && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-300/90 bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-800">
+          <span>✨ แตะเลือกสติกเกอร์ด้านล่างเพื่อเพิ่มเป็น Widget ใหม่</span>
+          {onCancelAddWidget && (
+            <button
+              type="button"
+              onClick={onCancelAddWidget}
+              className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 shadow-xs hover:bg-slate-100"
+            >
+              ยกเลิก
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Template Category Filter Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {TEMPLATE_GROUPS.map((g) => {
+          const active = group === g.id;
+          return (
+            <button
+              key={g.id}
+              type="button"
+              onClick={() => setGroup(g.id)}
+              className={`min-h-[30px] shrink-0 rounded-full border px-3 text-[11px] font-semibold transition ${
+                active
+                  ? 'border-purple-700 bg-purple-700 text-white shadow-sm'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-purple-50 hover:text-purple-700'
+              }`}
+            >
+              {g.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Horizontal Scrollable Thumbnail Strip with soft pulsing emerald glow when เพิ่ม widget is clicked */}
+      <div
+        className={`flex gap-2.5 overflow-x-auto rounded-2xl p-1 pb-1.5 transition-all duration-500 no-scrollbar ${
+          highlightGlow
+            ? 'animate-pulse bg-emerald-50/60 ring-2 ring-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.45)]'
+            : ''
+        }`}
+      >
+        {visibleTemplates.map((tpl) => {
           const isLocked = tpl.id === 'podium-glass' && !podiumEligible;
           return (
             <TemplateThumb

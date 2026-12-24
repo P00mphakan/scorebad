@@ -1,12 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ImagePlus } from 'lucide-react';
-import type { OverlayState, OverlayTransform } from '@/lib/overlay/types';
+import { ImagePlus, Plus, RotateCcw, RefreshCcw, X } from 'lucide-react';
+import type {
+  OverlayLayer,
+  OverlayState,
+  OverlayTransform,
+} from '@/lib/overlay/types';
 import { drawTemplate } from '@/lib/overlay/templates';
 import {
   computeOverlayPlacement,
   drawEdgeScrim,
+  layerToOverlayState,
   type OverlayPlacement,
 } from '@/lib/overlay/exportEngine';
 
@@ -14,8 +19,15 @@ interface CanvasStageProps {
   photo: HTMLImageElement | HTMLCanvasElement | null;
   hasUserPhoto: boolean;
   state: OverlayState;
+  layers: OverlayLayer[];
+  activeLayerId: string;
   fontsReady: number;
   orgLogos?: Record<string, HTMLImageElement>;
+  onSelectLayer: (id: string) => void;
+  onAddWidgetClick: () => void;
+  onDeleteLayer: (id: string) => void;
+  onResetActiveLayer: () => void;
+  onResetAllLayers: () => void;
   onChangeTransform: (patch: Partial<OverlayTransform>) => void;
   onUploadClick: () => void;
 }
@@ -87,18 +99,27 @@ export default function CanvasStage({
   photo,
   hasUserPhoto,
   state,
+  layers,
+  activeLayerId,
   fontsReady,
   orgLogos,
+  onSelectLayer,
+  onAddWidgetClick,
+  onDeleteLayer,
+  onResetActiveLayer,
+  onResetAllLayers,
   onChangeTransform,
   onUploadClick,
 }: CanvasStageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const placementRef = useRef<OverlayPlacement | null>(null);
+  const layerPlacementsRef = useRef<Map<string, OverlayPlacement>>(new Map());
 
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
   const [selected, setSelected] = useState(true);
   const [guides, setGuides] = useState<SnapGuides>({ x: null, y: null });
+  const [deleteBtnPos, setDeleteBtnPos] = useState<{ x: number; y: number } | null>(null);
 
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const modeRef = useRef<InteractionMode>({ kind: 'none' });
@@ -158,41 +179,75 @@ export default function CanvasStage({
 
     ctx.drawImage(photo, 0, 0, backingW, backingH);
 
-    drawEdgeScrim(
-      ctx,
-      backingW,
-      backingH,
-      state.style.edgeScrim,
-      state.style.themeMode,
-      state.transform.y
-    );
+    const visibleLayers = layers.filter((l) => l.visible);
+    for (const layer of visibleLayers) {
+      if (layer.style.edgeScrim > 0) {
+        drawEdgeScrim(
+          ctx,
+          backingW,
+          backingH,
+          layer.style.edgeScrim,
+          layer.style.themeMode,
+          layer.transform.y
+        );
+      }
+    }
 
-    const placement = computeOverlayPlacement(backingW, backingH, state);
-    placementRef.current = {
-      ...placement,
-      originX: placement.originX / dpr,
-      originY: placement.originY / dpr,
-      drawWidth: placement.drawWidth / dpr,
-      drawHeight: placement.drawHeight / dpr,
-      centerX: placement.centerX / dpr,
-      centerY: placement.centerY / dpr,
-    };
+    const nextPlacements = new Map<string, OverlayPlacement>();
+    let activeBackingPlacement: OverlayPlacement | null = null;
 
-    ctx.save();
-    ctx.translate(placement.originX, placement.originY);
-    ctx.scale(placement.scale, placement.scale);
-    drawTemplate(ctx, state.templateId, state, {
-      isTransparentExport: false,
-      backgroundCanvas: canvas,
-      orgLogos,
-      overlayRectInBg: {
-        x: placement.originX,
-        y: placement.originY,
-        w: placement.drawWidth,
-        h: placement.drawHeight,
-      },
-    });
-    ctx.restore();
+    for (const layer of visibleLayers) {
+      const layerState = layerToOverlayState(layer, state.match, state.podium);
+      const placement = computeOverlayPlacement(backingW, backingH, layerState);
+      nextPlacements.set(layer.id, {
+        ...placement,
+        originX: placement.originX / dpr,
+        originY: placement.originY / dpr,
+        drawWidth: placement.drawWidth / dpr,
+        drawHeight: placement.drawHeight / dpr,
+        centerX: placement.centerX / dpr,
+        centerY: placement.centerY / dpr,
+      });
+
+      if (layer.id === activeLayerId) {
+        activeBackingPlacement = placement;
+      }
+
+      ctx.save();
+      ctx.translate(placement.originX, placement.originY);
+      ctx.scale(placement.scale, placement.scale);
+      drawTemplate(ctx, layerState.templateId, layerState, {
+        isTransparentExport: false,
+        backgroundCanvas: canvas,
+        orgLogos,
+        overlayRectInBg: {
+          x: placement.originX,
+          y: placement.originY,
+          w: placement.drawWidth,
+          h: placement.drawHeight,
+        },
+      });
+      ctx.restore();
+    }
+
+    layerPlacementsRef.current = nextPlacements;
+    const activeCssPlacement = nextPlacements.get(activeLayerId) ?? null;
+    placementRef.current = activeCssPlacement;
+
+    if (selected && activeCssPlacement) {
+      const padCss = 6;
+      const dx = Math.min(
+        displayW - 14,
+        Math.max(14, activeCssPlacement.originX + activeCssPlacement.drawWidth + padCss)
+      );
+      const dy = Math.min(
+        displayH - 14,
+        Math.max(14, activeCssPlacement.originY - padCss)
+      );
+      setDeleteBtnPos({ x: dx, y: dy });
+    } else {
+      setDeleteBtnPos(null);
+    }
 
     if (guides.x !== null || guides.y !== null) {
       ctx.save();
@@ -216,24 +271,24 @@ export default function CanvasStage({
       ctx.restore();
     }
 
-    if (selected) {
+    if (selected && activeBackingPlacement) {
       const pad = 6 * dpr;
-      const bx = placement.originX - pad;
-      const by = placement.originY - pad;
-      const bw = placement.drawWidth + pad * 2;
-      const bh = placement.drawHeight + pad * 2;
+      const bx = activeBackingPlacement.originX - pad;
+      const by = activeBackingPlacement.originY - pad;
+      const bw = activeBackingPlacement.drawWidth + pad * 2;
+      const bh = activeBackingPlacement.drawHeight + pad * 2;
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
       ctx.lineWidth = 1.25 * dpr;
       ctx.setLineDash([5 * dpr, 4 * dpr]);
       ctx.strokeRect(bx, by, bw, bh);
       ctx.setLineDash([]);
 
       const r = 5.5 * dpr;
+      // Top-Left, Bottom-Left, Bottom-Right resize dots (Top-Right has × delete button)
       const corners = [
         [bx, by],
-        [bx + bw, by],
         [bx, by + bh],
         [bx + bw, by + bh],
       ];
@@ -248,46 +303,50 @@ export default function CanvasStage({
       }
       ctx.restore();
     }
-  }, [photo, state, displayW, displayH, fontsReady, orgLogos, selected, guides]);
+  }, [photo, state, layers, activeLayerId, displayW, displayH, fontsReady, orgLogos, selected, guides]);
 
-  const hitTest = (
+  const hitTestAnyLayer = (
     localX: number,
     localY: number
-  ): 'corner' | 'body' | 'outside' => {
-    const p = placementRef.current;
-    if (!p) return 'outside';
-
-    const pad = 6;
-    const bx = p.originX - pad;
-    const by = p.originY - pad;
-    const bw = p.drawWidth + pad * 2;
-    const bh = p.drawHeight + pad * 2;
-
-    if (selected) {
+  ): { kind: 'corner' | 'body' | 'outside'; layerId?: string } => {
+    // 1. Check active layer corner handles first
+    const activeP = placementRef.current;
+    if (selected && activeP) {
+      const pad = 6;
+      const bx = activeP.originX - pad;
+      const by = activeP.originY - pad;
+      const bw = activeP.drawWidth + pad * 2;
+      const bh = activeP.drawHeight + pad * 2;
       const corners = [
         [bx, by],
-        [bx + bw, by],
         [bx, by + bh],
         [bx + bw, by + bh],
       ];
       for (const [cx, cy] of corners) {
         if (Math.hypot(localX - cx, localY - cy) <= 18) {
-          return 'corner';
+          return { kind: 'corner', layerId: activeLayerId };
         }
       }
     }
 
-    const touchSlop = 16;
-    if (
-      localX >= p.originX - touchSlop &&
-      localX <= p.originX + p.drawWidth + touchSlop &&
-      localY >= p.originY - touchSlop &&
-      localY <= p.originY + p.drawHeight + touchSlop
-    ) {
-      return 'body';
+    // 2. Check all visible layers from top Z-order down
+    const touchSlop = 14;
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const layer = layers[i];
+      if (!layer.visible) continue;
+      const p = layerPlacementsRef.current.get(layer.id);
+      if (!p) continue;
+      if (
+        localX >= p.originX - touchSlop &&
+        localX <= p.originX + p.drawWidth + touchSlop &&
+        localY >= p.originY - touchSlop &&
+        localY <= p.originY + p.drawHeight + touchSlop
+      ) {
+        return { kind: 'body', layerId: layer.id };
+      }
     }
 
-    return 'outside';
+    return { kind: 'outside' };
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -320,9 +379,9 @@ export default function CanvasStage({
       const rect = canvas.getBoundingClientRect();
       const localX = e.clientX - rect.left;
       const localY = e.clientY - rect.top;
-      const hit = hitTest(localX, localY);
+      const hit = hitTestAnyLayer(localX, localY);
 
-      if (hit === 'corner' && placementRef.current) {
+      if (hit.kind === 'corner' && placementRef.current) {
         const centerClientX = rect.left + placementRef.current.centerX;
         const centerClientY = rect.top + placementRef.current.centerY;
         const startDist = Math.max(
@@ -337,15 +396,20 @@ export default function CanvasStage({
           centerClientX,
           centerClientY,
         };
-      } else if (hit === 'body') {
+      } else if (hit.kind === 'body' && hit.layerId) {
         setSelected(true);
+        const targetLayer =
+          layers.find((l) => l.id === hit.layerId) ?? null;
+        if (hit.layerId !== activeLayerId) {
+          onSelectLayer(hit.layerId);
+        }
         modeRef.current = {
           kind: 'drag',
           pointerId: e.pointerId,
           startClientX: e.clientX,
           startClientY: e.clientY,
-          startNormX: state.transform.x,
-          startNormY: state.transform.y,
+          startNormX: targetLayer ? targetLayer.transform.x : state.transform.x,
+          startNormY: targetLayer ? targetLayer.transform.y : state.transform.y,
         };
       } else {
         setSelected(false);
@@ -374,7 +438,7 @@ export default function CanvasStage({
       const midX = (pts[0].x + pts[1].x) / 2;
       const midY = (pts[0].y + pts[1].y) / 2;
 
-      const nextScale = clamp(mode.startScale * (dist / mode.startDist), 0.4, 1.5);
+      const nextScale = clamp(mode.startScale * (dist / mode.startDist), 0.15, 3.5);
       const nextX = clamp(
         mode.startNormX + (midX - mode.startMidX) / rect.width,
         0.06,
@@ -404,8 +468,8 @@ export default function CanvasStage({
       );
       const nextScale = clamp(
         mode.startScale * (currDist / mode.startDist),
-        0.4,
-        1.5
+        0.15,
+        3.5
       );
       onChangeTransform({ scale: Number(nextScale.toFixed(3)) });
       return;
@@ -454,8 +518,8 @@ export default function CanvasStage({
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.05 : -0.05;
-    const nextScale = clamp(state.transform.scale + delta, 0.4, 1.5);
+    const delta = e.deltaY < 0 ? 0.06 : -0.06;
+    const nextScale = clamp(state.transform.scale + delta, 0.15, 3.5);
     setSelected(true);
     onChangeTransform({ scale: Number(nextScale.toFixed(3)) });
   };
@@ -489,6 +553,27 @@ export default function CanvasStage({
           }}
         />
 
+        {/* Top-Right Corner × Delete Button on Active Selected Widget */}
+        {selected && deleteBtnPos && layers.length > 0 && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDeleteLayer(activeLayerId);
+            }}
+            aria-label="ลบ Widget นี้"
+            title="ลบ Widget นี้"
+            style={{
+              left: `${deleteBtnPos.x}px`,
+              top: `${deleteBtnPos.y}px`,
+            }}
+            className="absolute z-20 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-rose-600 text-white shadow-[0_4px_12px_rgba(225,29,72,0.45)] transition active:scale-90 hover:bg-rose-700"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={3} />
+          </button>
+        )}
+
         {/* Subtle Upload CTA pill when viewing the built-in demo court */}
         {!hasUserPhoto && (
           <button
@@ -500,6 +585,45 @@ export default function CanvasStage({
             <span>อัปโหลดรูปของคุณ</span>
           </button>
         )}
+
+        {/* Top-Right Floating Widget Controls: Reset, Reset All, เพิ่ม widget */}
+        <div className="absolute right-2.5 top-2.5 z-20 flex items-center gap-1.5 font-['Prompt',sans-serif]">
+          {layers.length > 0 && (
+            <button
+              type="button"
+              onClick={onResetActiveLayer}
+              title="รีเซ็ต Widget ที่เลือก"
+              aria-label="รีเซ็ต Widget ที่เลือก"
+              className="flex h-8 items-center gap-1 rounded-full border border-white/40 bg-white/90 px-2.5 text-[11px] font-semibold text-slate-700 shadow-[0_4px_14px_rgba(30,22,64,0.16)] backdrop-blur-md transition active:scale-95 hover:bg-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-slate-700" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onResetAllLayers}
+            title="รีเซ็ตทั้งหมด (Reset All)"
+            aria-label="รีเซ็ตทั้งหมด"
+            className="flex h-8 items-center gap-1 rounded-full border border-white/40 bg-white/90 px-2.5 text-[11px] font-semibold text-rose-600 shadow-[0_4px_14px_rgba(30,22,64,0.16)] backdrop-blur-md transition active:scale-95 hover:bg-rose-50"
+          >
+            <RefreshCcw className="h-3.5 w-3.5 text-rose-600" />
+            <span className="hidden sm:inline">Reset All</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onAddWidgetClick}
+            aria-label="เพิ่ม widget"
+            className="flex h-8 items-center gap-1.5 rounded-full border border-emerald-300/60 bg-white/95 px-3 text-[11px] font-bold text-slate-800 shadow-[0_6px_18px_rgba(30,22,64,0.2)] backdrop-blur-md transition active:scale-95 hover:bg-emerald-50"
+          >
+            <span>เพิ่ม widget</span>
+            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
+              <Plus className="h-2.5 w-2.5" strokeWidth={3} />
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );

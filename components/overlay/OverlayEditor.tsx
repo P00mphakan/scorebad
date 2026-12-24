@@ -2,10 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DEFAULT_OVERLAY_STATE,
+  DEFAULT_FIELD_VISIBILITY,
+  DEFAULT_MATCH_DATA,
+  DEFAULT_STYLE_CONFIG,
+  DEFAULT_TRANSFORM,
+  isFitnessTemplate,
   type CategoryPodium,
   type FieldVisibility,
   type MatchOverlayData,
+  type OverlayLayer,
   type OverlayState,
   type OverlayTransform,
   type RailSide,
@@ -13,6 +18,7 @@ import {
   type StyleConfig,
   type TemplateId,
 } from '@/lib/overlay/types';
+import { getTemplate } from '@/lib/overlay/templates';
 import {
   fetchOverlayMatches,
   getEligiblePodiumForMatch,
@@ -29,6 +35,25 @@ import StyleSheet from './sheets/StyleSheet';
 import FieldsSheet from './sheets/FieldsSheet';
 import MatchSearchSheet from './sheets/MatchSearchSheet';
 import ExportModal from './sheets/ExportModal';
+
+let layerSeq = 1;
+function makeLayer(
+  templateId: TemplateId,
+  overrides?: Partial<OverlayLayer>
+): OverlayLayer {
+  layerSeq += 1;
+  const tpl = getTemplate(templateId);
+  return {
+    id: `layer-${layerSeq}-${Date.now().toString(36)}`,
+    name: tpl.thaiName,
+    templateId,
+    visible: true,
+    style: { ...DEFAULT_STYLE_CONFIG, ...(overrides?.style ?? {}) },
+    visibility: { ...DEFAULT_FIELD_VISIBILITY, ...(overrides?.visibility ?? {}) },
+    transform: { ...DEFAULT_TRANSFORM, ...(overrides?.transform ?? {}) },
+    ...overrides,
+  };
+}
 
 type WizardStep = 'select-match' | 'upload-photo' | 'customize';
 
@@ -139,7 +164,22 @@ const SNAP_COORDS: Record<SnapPosition, { x: number; y: number }> = {
 
 export default function OverlayEditor() {
   const [step, setStep] = useState<WizardStep>('select-match');
-  const [state, setState] = useState<OverlayState>(DEFAULT_OVERLAY_STATE);
+  const [matchData, setMatchData] = useState<MatchOverlayData>(DEFAULT_MATCH_DATA);
+  const [layers, setLayers] = useState<OverlayLayer[]>(() => [
+    {
+      id: 'layer-initial-1',
+      name: getTemplate('strava-minimal').thaiName,
+      templateId: 'strava-minimal',
+      visible: true,
+      style: { ...DEFAULT_STYLE_CONFIG },
+      visibility: { ...DEFAULT_FIELD_VISIBILITY },
+      transform: { ...DEFAULT_TRANSFORM },
+    },
+  ]);
+  const [activeLayerId, setActiveLayerId] = useState<string>('layer-initial-1');
+  const [addingWidgetMode, setAddingWidgetMode] = useState(false);
+  const [templateGlow, setTemplateGlow] = useState(false);
+  const glowTimerRef = useRef<number | null>(null);
   const [podiums, setPodiums] = useState<Record<string, CategoryPodium>>({});
   const [isCustomMatch, setIsCustomMatch] = useState(false);
   const [activeTab, setActiveTab] = useState<OverlayTab | null>('template');
@@ -157,31 +197,67 @@ export default function OverlayEditor() {
   const objectUrlRef = useRef<string | null>(null);
   const logoCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
+  const activeLayer = useMemo<OverlayLayer>(
+    () =>
+      layers.find((l) => l.id === activeLayerId) ??
+      layers[0] ?? {
+        id: 'layer-empty-fallback',
+        name: getTemplate('strava-minimal').thaiName,
+        templateId: 'strava-minimal',
+        visible: false,
+        style: { ...DEFAULT_STYLE_CONFIG },
+        visibility: { ...DEFAULT_FIELD_VISIBILITY },
+        transform: { ...DEFAULT_TRANSFORM },
+      },
+    [layers, activeLayerId]
+  );
+
   // Compute official Podium eligibility for the currently active match
   const eligiblePodium = useMemo(
-    () => getEligiblePodiumForMatch(state.match, podiums),
-    [state.match, podiums]
+    () => getEligiblePodiumForMatch(matchData, podiums),
+    [matchData, podiums]
   );
 
-  // Combined state with official podium data injected
+  // Combined state for the currently active layer with official podium data injected
   const effectiveState = useMemo<OverlayState>(
     () => ({
-      ...state,
+      templateId: activeLayer.templateId,
+      match: matchData,
+      visibility: activeLayer.visibility,
+      style: activeLayer.style,
+      transform: activeLayer.transform,
       podium: eligiblePodium,
     }),
-    [state, eligiblePodium]
+    [activeLayer, matchData, eligiblePodium]
   );
 
-  // Enforce Podium lock: if user switches to/edits a non-podium match while on podium-glass, revert to strava-minimal
+  const updateActiveLayer = useCallback(
+    (updater: (layer: OverlayLayer) => OverlayLayer) => {
+      setLayers((prev) =>
+        prev.map((l) => (l.id === activeLayerId ? updater(l) : l))
+      );
+    },
+    [activeLayerId]
+  );
+
+  // Enforce Podium lock across ALL layers
   useEffect(() => {
-    if (!eligiblePodium && state.templateId === 'podium-glass') {
-      setState((prev) =>
-        prev.templateId === 'podium-glass'
-          ? { ...prev, templateId: 'strava-minimal' }
+    if (!eligiblePodium) {
+      setLayers((prev) =>
+        prev.some((l) => l.templateId === 'podium-glass')
+          ? prev.map((l) =>
+              l.templateId === 'podium-glass'
+                ? {
+                    ...l,
+                    templateId: 'strava-minimal',
+                    name: getTemplate('strava-minimal').thaiName,
+                  }
+                : l
+            )
           : prev
       );
     }
-  }, [eligiblePodium, state.templateId]);
+  }, [eligiblePodium]);
 
   // Initialize demo court backdrop & preload official podiums on mount
   useEffect(() => {
@@ -210,12 +286,12 @@ export default function OverlayEditor() {
   useEffect(() => {
     const entries: Array<{ abbr?: string; url?: string }> = [
       {
-        abbr: state.match.teamA.abbr,
-        url: state.match.teamA.logoUrl || resolveOrgLogoUrl(state.match.teamA.abbr),
+        abbr: matchData.teamA.abbr,
+        url: matchData.teamA.logoUrl || resolveOrgLogoUrl(matchData.teamA.abbr),
       },
       {
-        abbr: state.match.teamB.abbr,
-        url: state.match.teamB.logoUrl || resolveOrgLogoUrl(state.match.teamB.abbr),
+        abbr: matchData.teamB.abbr,
+        url: matchData.teamB.logoUrl || resolveOrgLogoUrl(matchData.teamB.abbr),
       },
     ];
 
@@ -284,10 +360,10 @@ export default function OverlayEditor() {
       active = false;
     };
   }, [
-    state.match.teamA.abbr,
-    state.match.teamA.logoUrl,
-    state.match.teamB.abbr,
-    state.match.teamB.logoUrl,
+    matchData.teamA.abbr,
+    matchData.teamA.logoUrl,
+    matchData.teamB.abbr,
+    matchData.teamB.logoUrl,
     eligiblePodium,
   ]);
 
@@ -342,34 +418,31 @@ export default function OverlayEditor() {
   };
 
   const handleChangeMatch = useCallback((patch: Partial<MatchOverlayData>) => {
-    setState((prev) => ({
-      ...prev,
-      match: { ...prev.match, ...patch },
-    }));
+    setMatchData((prev) => ({ ...prev, ...patch }));
     setIsCustomMatch(true);
   }, []);
 
-  const handleApplyMatch = useCallback((selected: MatchOverlayData) => {
-    setState((prev) => ({
-      ...prev,
-      match: {
+  const handleApplyMatch = useCallback(
+    (selected: MatchOverlayData) => {
+      setMatchData((prev) => ({
         ...selected,
-        tournamentMode: prev.match.tournamentMode,
+        fitness: selected.fitness ?? prev.fitness,
+        tournamentMode: prev.tournamentMode,
         tournamentTitle:
-          prev.match.tournamentMode === 'custom'
-            ? prev.match.tournamentTitle
-            : selected.tournamentTitle || prev.match.tournamentTitle,
-      },
-      visibility: {
-        ...prev.visibility,
-        showMedal:
-          selected.medal && selected.medal !== 'none'
-            ? true
-            : prev.visibility.showMedal,
-      },
-    }));
-    setIsCustomMatch(false);
-  }, []);
+          prev.tournamentMode === 'custom'
+            ? prev.tournamentTitle
+            : selected.tournamentTitle || prev.tournamentTitle,
+      }));
+      if (selected.medal && selected.medal !== 'none') {
+        updateActiveLayer((layer) => ({
+          ...layer,
+          visibility: { ...layer.visibility, showMedal: true },
+        }));
+      }
+      setIsCustomMatch(false);
+    },
+    [updateActiveLayer]
+  );
 
   // Step 1 -> Step 2
   const handleSelectMatchFromStep1 = useCallback(
@@ -415,32 +488,35 @@ export default function OverlayEditor() {
 
   const handleChangeVisibility = useCallback(
     (patch: Partial<FieldVisibility>) => {
-      setState((prev) => ({
+      updateActiveLayer((prev) => ({
         ...prev,
         visibility: { ...prev.visibility, ...patch },
       }));
     },
-    []
+    [updateActiveLayer]
   );
 
-  const handleChangeStyle = useCallback((patch: Partial<StyleConfig>) => {
-    setState((prev) => {
-      const nextStyle = { ...prev.style, ...patch };
-      const nextTransform =
-        typeof patch.scale === 'number'
-          ? { ...prev.transform, scale: patch.scale }
-          : prev.transform;
-      return {
-        ...prev,
-        style: nextStyle,
-        transform: nextTransform,
-      };
-    });
-  }, []);
+  const handleChangeStyle = useCallback(
+    (patch: Partial<StyleConfig>) => {
+      updateActiveLayer((prev) => {
+        const nextStyle = { ...prev.style, ...patch };
+        const nextTransform =
+          typeof patch.scale === 'number'
+            ? { ...prev.transform, scale: patch.scale }
+            : prev.transform;
+        return {
+          ...prev,
+          style: nextStyle,
+          transform: nextTransform,
+        };
+      });
+    },
+    [updateActiveLayer]
+  );
 
   const handleChangeTransform = useCallback(
     (patch: Partial<OverlayTransform>) => {
-      setState((prev) => {
+      updateActiveLayer((prev) => {
         const nextTransform = { ...prev.transform, ...patch };
         const nextStyle =
           typeof patch.scale === 'number'
@@ -453,26 +529,69 @@ export default function OverlayEditor() {
         };
       });
     },
-    []
+    [updateActiveLayer]
   );
 
-  const handleChangeScale = useCallback((scale: number) => {
-    const clamped = Math.max(0.4, Math.min(1.5, scale));
-    setState((prev) => ({
-      ...prev,
-      style: { ...prev.style, scale: clamped },
-      transform: { ...prev.transform, scale: clamped },
-    }));
-  }, []);
+  const handleChangeScale = useCallback(
+    (scale: number) => {
+      const clamped = Math.max(0.15, Math.min(3.5, scale));
+      updateActiveLayer((prev) => ({
+        ...prev,
+        style: { ...prev.style, scale: clamped },
+        transform: { ...prev.transform, scale: clamped },
+      }));
+    },
+    [updateActiveLayer]
+  );
+
+  const handleAddLayer = useCallback(
+    (templateId: TemplateId) => {
+      if (templateId === 'podium-glass' && !eligiblePodium) return;
+      const isModular =
+        templateId === 'fitness-hr' ||
+        templateId === 'fitness-cal' ||
+        templateId === 'fitness-activity';
+      const isFitness = isFitnessTemplate(templateId);
+      const count = layers.length;
+      const defaultPos =
+        count === 0
+          ? { x: 0.5, y: 0.78, scale: 1 }
+          : isModular
+          ? { x: count % 2 === 1 ? 0.24 : 0.76, y: 0.24, scale: 0.78 }
+          : isFitness
+          ? { x: 0.5, y: 0.22, scale: 0.85 }
+          : templateId.startsWith('medal-')
+          ? { x: 0.76, y: 0.24, scale: 0.72 }
+          : { x: 0.5, y: 0.35, scale: 0.9 };
+
+      const newLayer = makeLayer(templateId, {
+        style: {
+          ...DEFAULT_STYLE_CONFIG,
+          edgeScrim: count === 0 ? DEFAULT_STYLE_CONFIG.edgeScrim : 0,
+          scale: defaultPos.scale,
+        },
+        transform: defaultPos,
+      });
+      setLayers((prev) => [...prev, newLayer]);
+      setActiveLayerId(newLayer.id);
+      setAddingWidgetMode(false);
+      setTemplateGlow(false);
+    },
+    [eligiblePodium, layers.length]
+  );
 
   const handleSelectTemplate = useCallback(
     (id: TemplateId) => {
-      // Strictly block podium-glass when match is not an official Podium winner
       if (id === 'podium-glass' && !eligiblePodium) {
         return;
       }
 
-      setState((prev) => {
+      if (addingWidgetMode || layers.length === 0) {
+        handleAddLayer(id);
+        return;
+      }
+
+      updateActiveLayer((prev) => {
         let nextTransform = prev.transform;
         if (id === 'vertical-rail') {
           nextTransform = {
@@ -490,47 +609,99 @@ export default function OverlayEditor() {
         return {
           ...prev,
           templateId: id,
+          name: getTemplate(id).thaiName,
           transform: nextTransform,
         };
       });
     },
-    [eligiblePodium]
+    [eligiblePodium, addingWidgetMode, layers.length, handleAddLayer, updateActiveLayer]
   );
 
-  const handleSnapPosition = useCallback((snap: SnapPosition) => {
-    const coords = SNAP_COORDS[snap];
-    setState((prev) => ({
-      ...prev,
-      transform: {
-        ...prev.transform,
-        x: coords.x,
-        y: coords.y,
-      },
-    }));
+  const handleTriggerAddWidget = useCallback(() => {
+    setAddingWidgetMode(true);
+    setActiveTab('template');
+    setTemplateGlow(true);
+    if (glowTimerRef.current) {
+      window.clearTimeout(glowTimerRef.current);
+    }
+    glowTimerRef.current = window.setTimeout(() => {
+      setTemplateGlow(false);
+    }, 2200);
   }, []);
 
-  const handleChangeRailSide = useCallback((side: RailSide) => {
-    setState((prev) => ({
+  const handleResetActiveLayer = useCallback(() => {
+    updateActiveLayer((prev) => ({
       ...prev,
-      style: { ...prev.style, railSide: side },
-      transform: {
-        ...prev.transform,
-        x: side === 'right' ? 0.82 : 0.18,
-      },
+      style: { ...DEFAULT_STYLE_CONFIG },
+      visibility: { ...DEFAULT_FIELD_VISIBILITY },
+      transform:
+        prev.templateId === 'vertical-rail'
+          ? { x: 0.18, y: 0.5, scale: 1 }
+          : { ...DEFAULT_TRANSFORM },
     }));
+  }, [updateActiveLayer]);
+
+  const handleResetAllLayers = useCallback(() => {
+    const fresh = makeLayer('strava-minimal');
+    setLayers([fresh]);
+    setActiveLayerId(fresh.id);
+    setAddingWidgetMode(false);
+    setTemplateGlow(false);
   }, []);
+
+  const handleSnapPosition = useCallback(
+    (snap: SnapPosition) => {
+      const coords = SNAP_COORDS[snap];
+      updateActiveLayer((prev) => ({
+        ...prev,
+        transform: {
+          ...prev.transform,
+          x: coords.x,
+          y: coords.y,
+        },
+      }));
+    },
+    [updateActiveLayer]
+  );
+
+  const handleChangeRailSide = useCallback(
+    (side: RailSide) => {
+      updateActiveLayer((prev) => ({
+        ...prev,
+        style: { ...prev.style, railSide: side },
+        transform: {
+          ...prev.transform,
+          x: side === 'right' ? 0.82 : 0.18,
+        },
+      }));
+    },
+    [updateActiveLayer]
+  );
+
+  const handleDeleteLayer = useCallback(
+    (id: string) => {
+      setLayers((prev) => {
+        const next = prev.filter((l) => l.id !== id);
+        if (activeLayerId === id && next.length > 0) {
+          setActiveLayerId(next[next.length - 1].id);
+        }
+        return next;
+      });
+    },
+    [activeLayerId]
+  );
 
   const content =
     step === 'select-match' ? (
       <SelectMatchStep
-        selectedMatchId={state.match.id}
+        selectedMatchId={matchData.id}
         onOpenMenu={() => setMobileMenuOpen(true)}
         onSelectMatch={handleSelectMatchFromStep1}
         onManualEntry={handleManualEntryFromStep1}
       />
     ) : step === 'upload-photo' ? (
       <UploadPhotoStep
-        match={state.match}
+        match={matchData}
         isCustomMatch={isCustomMatch}
         isPodiumEligible={Boolean(eligiblePodium)}
         onOpenMenu={() => setMobileMenuOpen(true)}
@@ -562,13 +733,20 @@ export default function OverlayEditor() {
           />
         </div>
 
-        {/* Zone B: Interactive Canvas Stage (~65-72% viewport height) */}
+        {/* Zone B: Interactive Multi-Layer Canvas Stage (~65-72% viewport height) */}
         <CanvasStage
           photo={photoSource}
           hasUserPhoto={hasUserPhoto}
           state={effectiveState}
+          layers={layers}
+          activeLayerId={activeLayer.id}
           fontsReady={fontsReady}
           orgLogos={orgLogos}
+          onSelectLayer={setActiveLayerId}
+          onAddWidgetClick={handleTriggerAddWidget}
+          onDeleteLayer={handleDeleteLayer}
+          onResetActiveLayer={handleResetActiveLayer}
+          onResetAllLayers={handleResetAllLayers}
           onChangeTransform={handleChangeTransform}
           onUploadClick={handleUploadClick}
         />
@@ -581,6 +759,12 @@ export default function OverlayEditor() {
               fontsReady={fontsReady}
               orgLogos={orgLogos}
               podiumEligible={Boolean(eligiblePodium)}
+              addingWidgetMode={addingWidgetMode}
+              highlightGlow={templateGlow}
+              onCancelAddWidget={() => {
+                setAddingWidgetMode(false);
+                setTemplateGlow(false);
+              }}
               onSelectTemplate={handleSelectTemplate}
               onSnapPosition={handleSnapPosition}
               onChangeRailSide={handleChangeRailSide}
@@ -599,6 +783,7 @@ export default function OverlayEditor() {
             <FieldsSheet
               match={effectiveState.match}
               visibility={effectiveState.visibility}
+              activeTemplateId={effectiveState.templateId}
               onChangeMatch={handleChangeMatch}
               onChangeVisibility={handleChangeVisibility}
             />
@@ -620,6 +805,7 @@ export default function OverlayEditor() {
           open={exportOpen}
           photo={photoSource}
           state={effectiveState}
+          layers={layers}
           orgLogos={orgLogos}
           onClose={() => setExportOpen(false)}
         />
