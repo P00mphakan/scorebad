@@ -29,9 +29,29 @@ interface SelectMatchStepProps {
   onManualEntry: (podiums: Record<string, CategoryPodium>) => void;
 }
 
+const ROUND_RANK: Record<string, number> = {
+  FINAL: 0,
+  SF: 1,
+  QF: 2,
+  R16: 3,
+  R32: 4,
+  R64: 5,
+};
+
+function matchesToken(token: string, haystack: string): boolean {
+  // For pure ASCII tokens (like "med", "eng", "sci", "li", "mc"), require a left word boundary
+  // so searching "MED" matches "MED", "MED_1", "(MED)" and NOT "VETMED".
+  if (/^[a-z0-9_]+$/.test(token)) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?:^|[^a-z0-9])${escaped}`, 'i');
+    return re.test(haystack);
+  }
+  return haystack.includes(token);
+}
+
 /**
  * Strict search matcher against player names and organization/faculty names (abbr + orgName),
- * combined with optional competition category filter.
+ * combined with exact competition category filter and relevance sorting.
  */
 function filterMatchesByPlayerOrOrg(
   allMatches: MatchOverlayData[],
@@ -44,17 +64,17 @@ function filterMatchesByPlayerOrOrg(
   let pool = allMatches;
   if (categoryFilter && categoryFilter !== 'ALL') {
     const cat = categoryFilter.toUpperCase();
-    pool = pool.filter(
-      (m) =>
-        (m.categoryId ?? '').toUpperCase() === cat ||
-        (m.category ?? '').toUpperCase() === cat
+    pool = pool.filter((m) =>
+      m.categoryId
+        ? m.categoryId.toUpperCase() === cat
+        : (m.category ?? '').toUpperCase() === cat
     );
   }
 
   const tokens = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return [];
 
-  return pool.filter((item) => {
+  const matched = pool.filter((item) => {
     const orgText = `${item.teamA.abbr} ${item.teamB.abbr} ${
       item.teamA.orgName ?? ''
     } ${item.teamB.orgName ?? ''}`.toLowerCase();
@@ -62,7 +82,32 @@ function filterMatchesByPlayerOrOrg(
       .join(' ')
       .toLowerCase();
     const haystack = `${orgText} ${playersText}`;
-    return tokens.every((t) => haystack.includes(t));
+    return tokens.every((t) => matchesToken(t, haystack));
+  });
+
+  const qUpper = trimmed.toUpperCase();
+  return matched.sort((a, b) => {
+    const aExact =
+      a.teamA.abbr.toUpperCase() === qUpper ||
+      a.teamB.abbr.toUpperCase() === qUpper ||
+      a.teamA.abbr.toUpperCase().startsWith(`${qUpper}_`) ||
+      a.teamB.abbr.toUpperCase().startsWith(`${qUpper}_`)
+        ? 0
+        : 1;
+    const bExact =
+      b.teamA.abbr.toUpperCase() === qUpper ||
+      b.teamB.abbr.toUpperCase() === qUpper ||
+      b.teamA.abbr.toUpperCase().startsWith(`${qUpper}_`) ||
+      b.teamB.abbr.toUpperCase().startsWith(`${qUpper}_`)
+        ? 0
+        : 1;
+    if (aExact !== bExact) return aExact - bExact;
+
+    const aRound = ROUND_RANK[(a.round ?? '').toUpperCase()] ?? 9;
+    const bRound = ROUND_RANK[(b.round ?? '').toUpperCase()] ?? 9;
+    if (aRound !== bRound) return aRound - bRound;
+
+    return 0;
   });
 }
 
@@ -76,8 +121,7 @@ export default function SelectMatchStep({
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [category, setCategory] = useState<string>('ALL');
-  const [allMatches, setAllMatches] =
-    useState<MatchOverlayData[]>(SAMPLE_MATCHES);
+  const [allMatches, setAllMatches] = useState<MatchOverlayData[]>([]);
   const [categories, setCategories] = useState<OverlayCategoryOption[]>([]);
   const [podiums, setPodiums] = useState<Record<string, CategoryPodium>>({});
   const [loading, setLoading] = useState(true);
@@ -99,7 +143,7 @@ export default function SelectMatchStep({
         }
       })
       .catch(() => {
-        // Aborted or handled by fallback
+        if (active) setAllMatches(SAMPLE_MATCHES);
       })
       .finally(() => {
         if (active) setLoading(false);

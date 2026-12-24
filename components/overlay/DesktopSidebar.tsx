@@ -19,15 +19,15 @@ interface DesktopSidebarProps {
 }
 
 const COMPETITION_LINKS = [
-  { label: 'สายการแข่งขัน', icon: GitBranch, href: '/' },
-  { label: 'ผลการแข่งขัน', icon: Activity, href: '/' },
-  { label: 'ตารางการแข่งขัน', icon: CalendarDays, href: '/' },
-  { label: 'Podium', icon: Trophy, href: '/' },
+  { label: 'สายการแข่งขัน', icon: GitBranch, href: `/?tab=${encodeURIComponent('สายการแข่งขัน')}` },
+  { label: 'ผลการแข่งขัน', icon: Activity, href: `/?tab=${encodeURIComponent('ผลการแข่งขัน')}` },
+  { label: 'ตารางการแข่งขัน', icon: CalendarDays, href: `/?tab=${encodeURIComponent('ตารางการแข่งขัน')}` },
+  { label: 'Podium', icon: Trophy, href: '/?tab=Podium' },
 ] as const;
 
 const INFO_LINKS = [
-  { label: 'ข้อมูลทีม', icon: Users, href: '/' },
-  { label: 'ค้นหานักกีฬา', icon: Search, href: '/' },
+  { label: 'ข้อมูลทีม', icon: Users, href: `/?tab=${encodeURIComponent('ข้อมูลทีม')}` },
+  { label: 'ค้นหานักกีฬา', icon: Search, href: `/?tab=${encodeURIComponent('ค้นหานักกีฬา')}` },
 ] as const;
 
 const COURTS = [1, 2, 3, 4, 5, 6] as const;

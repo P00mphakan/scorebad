@@ -153,6 +153,21 @@ export default function BtmsDashboard({
   const [orgSaveMsg, setOrgSaveMsg] = useState<string | null>(null);
   const [savingOrg, setSavingOrg] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>("สายการแข่งขัน");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab") as TabId | null;
+    const validTabs: TabId[] = [
+      "สายการแข่งขัน",
+      "ผลการแข่งขัน",
+      "ตารางการแข่งขัน",
+      "Podium",
+      "ข้อมูลทีม",
+      "ค้นหานักกีฬา",
+    ];
+    if (tabParam && validTabs.includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, []);
   const { defaultCategory, todayCategories } = useMemo(() => {
     const bkk = getBangkokNowParts();
     const dates = [

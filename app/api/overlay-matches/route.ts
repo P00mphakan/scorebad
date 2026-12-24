@@ -337,10 +337,10 @@ export async function GET(req: Request) {
     .sort((a, b) => sortPriority(a) - sortPriority(b));
 
   if (categoryParam && categoryParam !== "ALL") {
-    normalized = normalized.filter(
-      (m) =>
-        (m.categoryId ?? "").toUpperCase() === categoryParam ||
-        (m.category ?? "").toUpperCase() === categoryParam
+    normalized = normalized.filter((m) =>
+      m.categoryId
+        ? m.categoryId.toUpperCase() === categoryParam
+        : (m.category ?? "").toUpperCase() === categoryParam
     );
   }
 

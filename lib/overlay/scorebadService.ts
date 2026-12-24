@@ -295,10 +295,10 @@ export function fuzzySearchMatches(
   let pool = matches;
   if (categoryFilter && categoryFilter !== "ALL") {
     const cat = categoryFilter.toUpperCase();
-    pool = pool.filter(
-      (m) =>
-        (m.categoryId ?? "").toUpperCase() === cat ||
-        (m.category ?? "").toUpperCase() === cat
+    pool = pool.filter((m) =>
+      m.categoryId
+        ? m.categoryId.toUpperCase() === cat
+        : (m.category ?? "").toUpperCase() === cat
     );
   }
 
