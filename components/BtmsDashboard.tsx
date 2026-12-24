@@ -510,20 +510,33 @@ export default function BtmsDashboard({
       string,
       { code: string; name: string; entries: Set<string>; categories: Set<CategoryId> }
     >();
+    const addOrgEntry = (code: string, cat: CategoryId, entryName: string) => {
+      const cur = map.get(code) ?? {
+        code,
+        name: orgNames[code] ?? getOrgFullName(code),
+        entries: new Set<string>(),
+        categories: new Set<CategoryId>(),
+      };
+      cur.entries.add(`${cat}:${entryName}`);
+      cur.categories.add(cat);
+      map.set(code, cur);
+    };
     for (const m of matches) {
       if (m.roundIndex !== 0) continue;
       for (const s of [m.slotA, m.slotB]) {
         if (!s || s.isBye || !s.org || s.org === "-") continue;
-        const code = s.org;
-        const cur = map.get(code) ?? {
-          code,
-          name: orgNames[code] ?? getOrgFullName(code),
-          entries: new Set<string>(),
-          categories: new Set<CategoryId>(),
-        };
-        cur.entries.add(`${m.category}:${s.name}`);
-        cur.categories.add(m.category);
-        map.set(code, cur);
+        addOrgEntry(s.org, m.category, s.name);
+        // For cross-org OPEN pairs like "สุวัฒน์ ตันยะ (DENT)-พีรพัฒน์ วงศ์สุวรรณ (MC)",
+        // also include the partner's org (e.g. MC) in the directory
+        if (m.category === "OPEN" && s.name) {
+          const matchesParen = s.name.matchAll(/\(([A-Za-z0-9_]+)\)/g);
+          for (const pm of matchesParen) {
+            const pOrg = pm[1]?.trim();
+            if (pOrg && pOrg !== s.org && (ORG_NAMES[pOrg] || orgNames[pOrg])) {
+              addOrgEntry(pOrg, m.category, s.name);
+            }
+          }
+        }
       }
     }
     return [...map.values()].sort((a, b) => a.code.localeCompare(b.code));

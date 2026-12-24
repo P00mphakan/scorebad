@@ -621,7 +621,7 @@ export const INDIVIDUAL_ROSTERS: IndividualRosterEntry[] = [
   { org: "AGRO", category: "OPEN", pairName: "กรวิทย์ ไชยสุ (AGRO)-ณัฐภัทร สุขจิตต์ (ICDI)" },
   { org: "CMUBS", category: "OPEN", pairName: "ดำรงศักดิ์ นภารัตน์-อธิเมศร์ เชษฐธีระพัชร์" },
   { org: "DENT", category: "OPEN", pairName: "ภูมิพกานต์ บุญพิมพ์ (DENT)-ณัชพร นำศิริกุล (MED)" },
-  { org: "DENT", category: "OPEN", pairName: "สุวัฒน์ ตันยะ (DENT)-พีรพัฒน์ สงศ์สุวรรณ (MC)" },
+  { org: "DENT", category: "OPEN", pairName: "สุวัฒน์ ตันยะ (DENT)-พีรพัฒน์ วงศ์สุวรรณ (MC)" },
   { org: "EDU", category: "OPEN", pairName: "สรวงนวัตต์ สุรินรัตน์ (EDU)-ธนาดุล จักรแก้ว (RIHES)" },
   { org: "ENG", category: "OPEN", pairName: "จักรพงศ์ นาทวิชัย (ENG)-สุมาลี สง่าเมือง (CAMT)" },
   { org: "ITSC", category: "OPEN", pairName: "สาริน ทองเอีย (ITSC)-พีรพงษ์ ทับทิม (EDU)" },
@@ -749,8 +749,13 @@ export function getOrgRoster(orgCode: string): {
   individuals: IndividualRosterEntry[];
 } {
   const key = normalizeOrgKey(orgCode);
+  const parenTag = `(${key})`;
   return {
     teams: TEAM_ROSTERS.filter((t) => normalizeOrgKey(t.org) === key),
-    individuals: INDIVIDUAL_ROSTERS.filter((i) => normalizeOrgKey(i.org) === key),
+    individuals: INDIVIDUAL_ROSTERS.filter(
+      (i) =>
+        normalizeOrgKey(i.org) === key ||
+        (i.category === "OPEN" && i.pairName.toUpperCase().includes(parenTag))
+    ),
   };
 }
