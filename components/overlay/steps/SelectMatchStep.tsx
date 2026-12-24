@@ -21,6 +21,7 @@ import type { CategoryPodium, MatchOverlayData } from '@/lib/overlay/types';
 
 interface SelectMatchStepProps {
   selectedMatchId?: string;
+  downloadCount?: number | null;
   onOpenMenu?: () => void;
   onSelectMatch: (
     match: MatchOverlayData,
@@ -113,6 +114,7 @@ function filterMatchesByPlayerOrOrg(
 
 export default function SelectMatchStep({
   selectedMatchId,
+  downloadCount,
   onOpenMenu,
   onSelectMatch,
   onManualEntry,
@@ -528,6 +530,11 @@ export default function SelectMatchStep({
               </div>
             )}
           </div>
+          {typeof downloadCount === 'number' && (
+            <div className="shrink-0 border-t border-slate-100/80 bg-white/80 px-5 py-2 text-right text-[11px] text-slate-400">
+              สร้างภาพแล้ว {downloadCount.toLocaleString('en-US')} ภาพ
+            </div>
+          )}
         </div>
       </main>
     </div>

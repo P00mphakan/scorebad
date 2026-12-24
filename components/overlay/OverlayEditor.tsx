@@ -187,6 +187,7 @@ export default function OverlayEditor() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [fontsReady, setFontsReady] = useState(0);
   const [orgLogos, setOrgLogos] = useState<Record<string, HTMLImageElement>>({});
+  const [downloadCount, setDownloadCount] = useState<number | null>(null);
 
   const [photoSource, setPhotoSource] = useState<
     HTMLImageElement | HTMLCanvasElement | null
@@ -272,6 +273,17 @@ export default function OverlayEditor() {
       })
       .catch(() => {
         // Ignore offline error
+      });
+
+    fetch('/api/overlay-stats', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { count?: number } | null) => {
+        if (active && data && typeof data.count === 'number') {
+          setDownloadCount(data.count);
+        }
+      })
+      .catch(() => {
+        // Ignore stats error
       });
 
     return () => {
@@ -691,10 +703,25 @@ export default function OverlayEditor() {
     [activeLayerId]
   );
 
+  const handleRecordDownload = useCallback(() => {
+    setDownloadCount((prev) => (typeof prev === 'number' ? prev + 1 : 1));
+    fetch('/api/overlay-stats', { method: 'POST' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { count?: number } | null) => {
+        if (data && typeof data.count === 'number') {
+          setDownloadCount(data.count);
+        }
+      })
+      .catch(() => {
+        // Ignore stats error
+      });
+  }, []);
+
   const content =
     step === 'select-match' ? (
       <SelectMatchStep
         selectedMatchId={matchData.id}
+        downloadCount={downloadCount}
         onOpenMenu={() => setMobileMenuOpen(true)}
         onSelectMatch={handleSelectMatchFromStep1}
         onManualEntry={handleManualEntryFromStep1}
@@ -807,6 +834,7 @@ export default function OverlayEditor() {
           state={effectiveState}
           layers={layers}
           orgLogos={orgLogos}
+          onDownloadSuccess={handleRecordDownload}
           onClose={() => setExportOpen(false)}
         />
       </div>

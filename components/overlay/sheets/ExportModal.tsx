@@ -28,6 +28,7 @@ interface ExportModalProps {
   state: OverlayState;
   layers?: OverlayLayer[];
   orgLogos?: Record<string, HTMLImageElement>;
+  onDownloadSuccess?: () => void;
   onClose: () => void;
 }
 
@@ -45,6 +46,7 @@ export default function ExportModal({
   state,
   layers,
   orgLogos,
+  onDownloadSuccess,
   onClose,
 }: ExportModalProps) {
   const [photoAsset, setPhotoAsset] = useState<PreparedAsset | null>(null);
@@ -159,10 +161,13 @@ export default function ExportModal({
       );
       if (res === 'shared') {
         setToast('แชร์ / บันทึกลงแอป Photos เรียบร้อยแล้ว!');
+        onDownloadSuccess?.();
       } else if (res === 'downloaded') {
         setToast('ดาวน์โหลดรูปพร้อมสกอร์เรียบร้อยแล้ว!');
+        onDownloadSuccess?.();
       } else if (res === 'longpress-required') {
         setLongPressTarget('photo');
+        onDownloadSuccess?.();
       }
     } catch {
       setLongPressTarget('photo');
@@ -183,10 +188,13 @@ export default function ExportModal({
       );
       if (res === 'shared') {
         setToast('แชร์ / บันทึกสติกเกอร์ PNG พื้นใสเรียบร้อยแล้ว!');
+        onDownloadSuccess?.();
       } else if (res === 'downloaded') {
         setToast('ดาวน์โหลดสติกเกอร์ PNG พื้นใสเรียบร้อยแล้ว!');
+        onDownloadSuccess?.();
       } else if (res === 'longpress-required') {
         setLongPressTarget('sticker');
+        onDownloadSuccess?.();
       }
     } catch {
       setLongPressTarget('sticker');
