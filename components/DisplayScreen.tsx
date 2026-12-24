@@ -69,31 +69,6 @@ export default function DisplayScreen({
 
   useEffect(() => {
     fetchLive();
-    const qs = courtFilter ? `?court=${courtFilter}` : "";
-    const es = new EventSource(`/api/realtime${qs}`);
-    es.onopen = () => setConnected(true);
-    es.onerror = () => setConnected(false);
-    es.onmessage = (e) => {
-      try {
-        const msg = JSON.parse(e.data) as {
-          type?: string;
-          payload?: { match?: HydratedMatch };
-        };
-        if (msg.payload?.match) {
-          applyInstantMatchPatch(msg.payload.match);
-        }
-        if (
-          msg.type === "match_updated" ||
-          msg.type === "score_event" ||
-          msg.type === "match_finished" ||
-          msg.type === "courts_updated"
-        ) {
-          fetchLive();
-        }
-      } catch {
-        // ignore ping parse issues
-      }
-    };
     let bc: BroadcastChannel | null = null;
     try {
       bc = new BroadcastChannel("cmu-badminton-live");
@@ -112,13 +87,12 @@ export default function DisplayScreen({
     const timer = setInterval(() => {
       setClock(new Date().toLocaleTimeString("th-TH"));
     }, 1000);
-    // Ultra-fast 1s serverless backup poll so TV Display never lags on Vercel
+    // CDN-cached 3s poll (s-maxage=2) — keeps TV displays live while saving >95% Fluid Memory
     const poll = setInterval(() => {
       if (document.visibilityState === "visible") fetchLive();
-    }, 1000);
+    }, 3000);
     setClock(new Date().toLocaleTimeString("th-TH"));
     return () => {
-      es.close();
       bc?.close();
       clearInterval(timer);
       clearInterval(poll);

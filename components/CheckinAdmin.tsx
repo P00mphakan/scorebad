@@ -357,24 +357,14 @@ export default function CheckinAdmin({
       // ignore
     }
 
-    const es = new EventSource("/api/realtime");
-    es.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as { type?: string };
-        if (msg.type === "checkin_updated" || msg.type === "tournaments_updated") refresh();
-      } catch {
-        // ignore
-      }
-    };
-    // Lightweight 15s serverless-safe fallback poll (SSE + BroadcastChannel handle instant sync)
+    // Lightweight 20s visible-tab poll + BroadcastChannel/focus sync (no SSE)
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") refresh();
-    }, 15_000);
+    }, 20_000);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onFocus);
       bc?.close();
-      es.close();
       clearInterval(timer);
     };
   }, []);

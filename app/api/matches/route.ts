@@ -25,12 +25,20 @@ export async function GET(req: Request) {
   }
   if (status) matches = matches.filter((m) => m.status === status);
 
-  // Strip internal usernames from unauthenticated public responses
+  // Strip internal usernames from unauthenticated public responses & enable short CDN cache
   if (!session) {
     matches = matches.map(({ updatedBy: _u, ...rest }) => rest);
+    return NextResponse.json(
+      { matches },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=3, stale-while-revalidate=10",
+        },
+      }
+    );
   }
 
-  return NextResponse.json({ matches });
+  return NextResponse.json({ matches }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 /**

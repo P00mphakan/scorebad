@@ -119,34 +119,15 @@ export default function DayPlayAdmin({
         // ignore
       }
     };
-    const es = new EventSource("/api/realtime");
-    es.onmessage = async (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as { type?: string };
-        if (msg.type === "courts_updated") {
-          const r = await fetch("/api/admin/courts", { cache: "no-store" });
-          if (r.ok) {
-            const d = (await r.json()) as { courts?: CourtConfig[] };
-            if (d.courts) setCourts(d.courts);
-          }
-        }
-        if (
-          msg.type === "match_updated" ||
-          msg.type === "score_event" ||
-          msg.type === "match_finished" ||
-          msg.type === "checkin_updated"
-        ) {
-          refresh();
-        }
-      } catch {
-        // ignore
-      }
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
     };
+    document.addEventListener("visibilitychange", onVisible);
     const poll = setInterval(() => {
       if (document.visibilityState === "visible") refresh();
-    }, 5000);
+    }, 15_000);
     return () => {
-      es.close();
+      document.removeEventListener("visibilitychange", onVisible);
       clearInterval(poll);
     };
   }, []);

@@ -296,49 +296,29 @@ export default function BtmsDashboard({
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
 
-    const es = new EventSource("/api/realtime");
-    es.onmessage = async (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as { type?: string };
-        if (
-          msg.type === "match_updated" ||
-          msg.type === "score_event" ||
-          msg.type === "match_finished"
-        ) {
-          refreshMatches();
-        }
-        if (msg.type === "courts_updated") {
-          const r = await fetch("/api/admin/courts", { cache: "no-store" });
-          if (r.ok) {
-            const d = (await r.json()) as { courts?: CourtConfig[] };
-            if (d.courts) setCourts(d.courts);
-          }
-        }
-        if (msg.type === "orgs_updated") {
-          const r = await fetch("/api/admin/orgs", { cache: "no-store" });
-          if (r.ok) {
-            const d = (await r.json()) as {
-              names: Record<string, string>;
-              logos: Record<string, string>;
-              shortNames: Record<string, string>;
-            };
-            setOrgNames(d.names);
-            setOrgLogos(d.logos);
-            setOrgShorts(d.shortNames);
-          }
-        }
-      } catch {
-        // ignore
-      }
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshMatches();
     };
+    document.addEventListener("visibilitychange", onVisible);
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel("cmu-badminton-live");
+      bc.onmessage = () => {
+        if (document.visibilityState === "visible") refreshMatches();
+      };
+    } catch {
+      // ignore
+    }
 
     const pollTimer = setInterval(() => {
       if (document.visibilityState === "visible") refreshMatches();
-    }, 8000);
+    }, 15_000);
 
     return () => {
-      es.close();
+      bc?.close();
       clearInterval(pollTimer);
+      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };

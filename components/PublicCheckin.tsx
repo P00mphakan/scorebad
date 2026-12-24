@@ -286,22 +286,10 @@ export default function PublicCheckin({
       // ignore
     }
 
-    const es = new EventSource("/api/realtime");
-    es.onmessage = async (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as { type?: string };
-        if (msg.type === "checkin_updated" || msg.type === "tournaments_updated") {
-          await refreshPublicState();
-        }
-      } catch {
-        // ignore
-      }
-    };
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onFocus);
       bc?.close();
-      es.close();
     };
   }, []);
 

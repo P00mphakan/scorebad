@@ -64,11 +64,18 @@ export async function GET(req: Request) {
     .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
     .slice(0, 10);
 
-  return NextResponse.json({
-    updatedAt: new Date().toISOString(),
-    availableCourts: activeCourts,
-    courts: byCourt,
-    allLive,
-    recentFinished,
-  });
+  return NextResponse.json(
+    {
+      updatedAt: new Date().toISOString(),
+      availableCourts: activeCourts,
+      courts: byCourt,
+      allLive,
+      recentFinished,
+    },
+    {
+      headers: {
+        "Cache-Control": "public, s-maxage=2, stale-while-revalidate=8",
+      },
+    }
+  );
 }
