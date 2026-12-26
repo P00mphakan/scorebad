@@ -154,6 +154,14 @@ export default function BtmsDashboard({
   const isCheckinClosed = Boolean(
     activeTournament?.checkinClosedForTournament || activeTournament?.frozen
   );
+  // Promote Podium to Homepage & 1st menu item when tournament is frozen/finished;
+  // automatically returns Podium to its original 4th slot when a new active tournament is created!
+  const isPodiumHomepage = useMemo(() => {
+    if (activeTournament?.frozen || activeTournament?.status === "archived") return true;
+    const playable = initialMatches.filter((m) => m.status !== "bye");
+    const allFinished = playable.length > 0 && playable.every((m) => m.status === "finished");
+    return allFinished && (!activeTournament || activeTournament.season === "2569");
+  }, [activeTournament, initialMatches]);
   const [matches, setMatches] = useState<HydratedMatch[]>(initialMatches);
   const [user, setUser] = useState<SessionUser | null>(initialUser);
   const [courts, setCourts] = useState<CourtConfig[]>(
@@ -171,7 +179,9 @@ export default function BtmsDashboard({
   } | null>(null);
   const [orgSaveMsg, setOrgSaveMsg] = useState<string | null>(null);
   const [savingOrg, setSavingOrg] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabId>("Podium");
+  const [activeTab, setActiveTab] = useState<TabId>(
+    isPodiumHomepage ? "Podium" : "สายการแข่งขัน"
+  );
   const [selectedOrgCode, setSelectedOrgCode] = useState<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1169,12 +1179,19 @@ export default function BtmsDashboard({
               </p>
               <div className="space-y-1">
                 {(
-                  [
-                    [Trophy, "Podium"],
-                    [GitBranch, "สายการแข่งขัน"],
-                    [Activity, "ผลการแข่งขัน"],
-                    [CalendarDays, "ตารางการแข่งขัน"],
-                  ] as const
+                  isPodiumHomepage
+                    ? ([
+                        [Trophy, "Podium"],
+                        [GitBranch, "สายการแข่งขัน"],
+                        [Activity, "ผลการแข่งขัน"],
+                        [CalendarDays, "ตารางการแข่งขัน"],
+                      ] as const)
+                    : ([
+                        [GitBranch, "สายการแข่งขัน"],
+                        [Activity, "ผลการแข่งขัน"],
+                        [CalendarDays, "ตารางการแข่งขัน"],
+                        [Trophy, "Podium"],
+                      ] as const)
                 ).map(([Icon, label]) => (
                   <button
                     key={label}
@@ -1562,14 +1579,23 @@ export default function BtmsDashboard({
             {activeTab !== "Podium" && (
               <div className="flex gap-2 overflow-x-auto pb-1 md:hidden">
                 {(
-                  [
-                    "Podium",
-                    "สายการแข่งขัน",
-                    "ผลการแข่งขัน",
-                    "ตารางการแข่งขัน",
-                    "ข้อมูลทีม",
-                    "ค้นหานักกีฬา",
-                  ] as TabId[]
+                  (isPodiumHomepage
+                    ? [
+                        "Podium",
+                        "สายการแข่งขัน",
+                        "ผลการแข่งขัน",
+                        "ตารางการแข่งขัน",
+                        "ข้อมูลทีม",
+                        "ค้นหานักกีฬา",
+                      ]
+                    : [
+                        "สายการแข่งขัน",
+                        "ผลการแข่งขัน",
+                        "ตารางการแข่งขัน",
+                        "Podium",
+                        "ข้อมูลทีม",
+                        "ค้นหานักกีฬา",
+                      ]) as TabId[]
                 ).map((t) => (
                   <button
                     key={t}

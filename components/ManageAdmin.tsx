@@ -45,7 +45,7 @@ export default function ManageAdmin({
   initialJobs: ImportPreviewJob[];
   backendLabel: "upstash" | "local";
 }) {
-  const [tab, setTab] = useState<ManageTab>("courts");
+  const [tab, setTab] = useState<ManageTab>("tournaments");
   const [courts, setCourts] = useState<CourtConfig[]>(initialCourts);
   const [tournaments, setTournaments] = useState<TournamentRecord[]>(initialTournaments);
   const [events] = useState<ScoreEventLog[]>(initialEvents);
@@ -375,58 +375,138 @@ export default function ManageAdmin({
     });
   }
 
+  const activeTournament =
+    tournaments.find((t) => t.status === "active") ?? tournaments[0] ?? null;
+
   return (
-    <main className="min-h-screen bg-[#f4f7fc] text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-8">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3">
+    <main className="min-h-screen bg-[#f5f7fb] text-slate-900">
+      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 px-4 py-3 shadow-2xs backdrop-blur md:px-8">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:bg-slate-100"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-purple-300 hover:bg-purple-50 hover:text-purple-800"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-3.5 w-3.5" />
+              หน้าหลัก
             </Link>
+            <div className="h-7 w-px bg-slate-200" />
             <div>
-              <p className="text-[11px] font-bold text-purple-700">
-                SYSTEM MANAGEMENT · {backendLabel === "upstash" ? "UPSTASH REDIS" : "LOCAL STORE"}
-              </p>
-              <h1 className="text-lg font-black">จัดการระบบ CMU Badminton</h1>
+              <div className="flex items-center gap-2">
+                <span className="rounded-md bg-purple-100 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-purple-800">
+                  ADMIN CONSOLE
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200/70">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  {backendLabel === "upstash" ? "Upstash Redis" : "Local Store"}
+                </span>
+              </div>
+              <h1 className="mt-0.5 text-base font-black tracking-tight text-slate-900 sm:text-lg">
+                จัดการระบบ CMU Badminton
+              </h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <Link
               href="/admin/dayplay"
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 transition hover:border-purple-300 hover:bg-purple-50 hover:text-purple-800"
             >
               คิวแข่งประจำวัน
             </Link>
             <Link
               href="/admin/checkin"
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 transition hover:border-purple-300 hover:bg-purple-50 hover:text-purple-800"
             >
               รายงานตัวนักกีฬา
             </Link>
             <Link
               href="/admin/users"
-              className="inline-flex items-center gap-1 rounded-xl bg-purple-700 px-3 py-2 font-bold text-white hover:bg-purple-800"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 transition hover:border-purple-300 hover:bg-purple-50 hover:text-purple-800"
             >
-              <Users className="h-3.5 w-3.5" />
-              ผู้ใช้ & สิทธิ์
+              <Users className="h-3.5 w-3.5 text-purple-700" />
+              ผู้ใช้ &amp; สิทธิ์
             </Link>
+            <span className="hidden items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 font-bold text-amber-300 sm:inline-flex">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {user.displayName}
+            </span>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1400px] space-y-5 p-4 md:p-8">
-        {/* Sub-nav Tabs */}
-        <div className="flex flex-wrap gap-2">
+      <div className="mx-auto max-w-[1440px] space-y-5 p-4 md:p-8">
+        {/* Production System Status Overview Strip */}
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+            <p className="text-[11px] font-bold text-slate-500">ทัวร์นาเมนต์ปัจจุบัน</p>
+            <p className="mt-1 truncate text-sm font-black text-slate-900">
+              {activeTournament ? `ปี ${activeTournament.season}` : "—"}
+            </p>
+            <span
+              className={`mt-2 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                activeTournament?.frozen
+                  ? "bg-amber-100 text-amber-900"
+                  : "bg-emerald-100 text-emerald-800"
+              }`}
+            >
+              {activeTournament?.frozen ? "🔒 ล็อกผล (Read-Only)" : "● เปิดใช้งานปกติ"}
+            </span>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+            <p className="text-[11px] font-bold text-slate-500">ระบบรายงานตัว (Check-in)</p>
+            <p className="mt-1 text-sm font-black text-slate-900">
+              {activeTournament?.checkinClosedForTournament || activeTournament?.frozen
+                ? "ปิดรับทั้งทัวร์นาเมนต์"
+                : activeTournament?.checkinDisplayMode === "all"
+                ? "เปิดแบบแสดงทั้งหมด"
+                : "เปิดแบบ Follow Day Play"}
+            </p>
+            <span
+              className={`mt-2 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                activeTournament?.checkinClosedForTournament || activeTournament?.frozen
+                  ? "bg-rose-100 text-rose-800"
+                  : "bg-purple-100 text-purple-800"
+              }`}
+            >
+              {activeTournament?.checkinClosedForTournament || activeTournament?.frozen
+                ? "0 Load บน Vercel"
+                : "พร้อมรับรายงานตัว"}
+            </span>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+            <p className="text-[11px] font-bold text-slate-500">สนามแข่งขันที่เปิดใช้งาน</p>
+            <p className="mt-1 text-xl font-black tabular-nums text-slate-900">
+              {courts.filter((c) => c.active).length}
+              <span className="text-xs font-bold text-slate-400"> / {courts.length} สนาม</span>
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-slate-500">
+              รองรับ TV Display แยกสนามอัตโนมัติ
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+            <p className="text-[11px] font-bold text-slate-500">บันทึกความปลอดภัย (Audit Log)</p>
+            <p className="mt-1 text-xl font-black tabular-nums text-slate-900">
+              {events.length}
+              <span className="ml-1 text-xs font-bold text-slate-400">รายการ</span>
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-slate-500">
+              {tournaments.length} ทัวร์นาเมนต์ในระบบ
+            </p>
+          </div>
+        </section>
+
+        {/* Segmented Production Tab Bar */}
+        <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-2xs">
           {(
             [
+              ["tournaments", Trophy, `ทัวร์นาเมนต์ & ล็อกผล (${tournaments.length})`],
               ["courts", LayoutGrid, `สนามแข่งขัน (${courts.filter((c) => c.active).length}/${courts.length})`],
-              ["tournaments", Trophy, `รายการแข่งขัน & ประวัติ (${tournaments.length})`],
-              ["import", FileUp, "นำเข้าสายแข่ง (Preview → Confirm)"],
-              ["audit", History, `ประวัติคะแนน & ความปลอดภัย (${events.length})`],
+              ["import", FileUp, "นำเข้าสายแข่ง (CSV / Excel)"],
+              ["audit", History, `ประวัติคะแนน (${events.length})`],
             ] as const
           ).map(([id, Icon, label]) => (
             <button
@@ -436,13 +516,13 @@ export default function ManageAdmin({
                 setTab(id);
                 setMsg(null);
               }}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
+              className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold whitespace-nowrap transition sm:flex-none ${
                 tab === id
-                  ? "bg-purple-700 text-white shadow-md"
-                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  ? "bg-slate-900 text-amber-300 shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4 shrink-0" />
               {label}
             </button>
           ))}
