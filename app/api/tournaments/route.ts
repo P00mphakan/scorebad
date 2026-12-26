@@ -62,6 +62,8 @@ export async function POST(req: Request) {
     teamDates: body.teamDates ?? [],
     pairDates: body.pairDates ?? [],
     checkinDisplayMode: sourceTemplate?.checkinDisplayMode ?? "day_play",
+    frozen: false,
+    checkinClosedForTournament: false,
     templateFromId: sourceTemplate?.id,
     createdAt: new Date().toISOString(),
   };
@@ -90,8 +92,10 @@ export async function PATCH(req: Request) {
 
   const body = (await req.json()) as {
     id?: string;
-    action?: "activate" | "archive" | "set_checkin_mode";
+    action?: "activate" | "archive" | "set_checkin_mode" | "set_freeze" | "set_checkin_closed";
     checkinDisplayMode?: CheckinDisplayMode;
+    frozen?: boolean;
+    checkinClosedForTournament?: boolean;
   };
   if (!body.id) {
     return NextResponse.json({ error: "กรุณาระบุรหัสรายการ" }, { status: 400 });
@@ -106,7 +110,17 @@ export async function PATCH(req: Request) {
   const now = new Date().toISOString();
   let next: TournamentRecord[];
 
-  if (body.action === "set_checkin_mode") {
+  if (body.action === "set_freeze") {
+    const frozen = Boolean(body.frozen);
+    next = existing.map((t) =>
+      t.id === body.id ? { ...t, frozen } : t
+    );
+  } else if (body.action === "set_checkin_closed") {
+    const checkinClosedForTournament = Boolean(body.checkinClosedForTournament);
+    next = existing.map((t) =>
+      t.id === body.id ? { ...t, checkinClosedForTournament } : t
+    );
+  } else if (body.action === "set_checkin_mode") {
     const mode = body.checkinDisplayMode;
     if (mode !== "day_play" && mode !== "all") {
       return NextResponse.json(
@@ -168,6 +182,8 @@ export async function PATCH(req: Request) {
         ? {
             ...t,
             status: "archived" as const,
+            frozen: true,
+            checkinClosedForTournament: true,
             archivedAt: now,
             summary: {
               totalMatches: matches.length,

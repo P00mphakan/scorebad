@@ -231,6 +231,98 @@ export default function ManageAdmin({
     }
   }
 
+  async function toggleFreeze(id: string, frozen: boolean) {
+    setMsg(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/tournaments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action: "set_freeze", frozen }),
+      });
+      const data = (await res.json()) as { tournaments?: TournamentRecord[]; error?: string };
+      if (!res.ok) {
+        setMsg({ type: "error", text: data.error ?? "อัปเดตสถานะล็อกผลไม่สำเร็จ" });
+        return;
+      }
+      if (data.tournaments) setTournaments(data.tournaments);
+      setMsg({
+        type: "ok",
+        text: frozen
+          ? "ล็อกผลทัวร์นาเมนต์ (Read-Only Freeze) แล้ว — ห้ามแก้คะแนนและหยุด Polling บน Vercel อัตโนมัติ"
+          : "ปลดล็อกผลทัวร์นาเมนต์แล้ว — กลับมาแก้ไขคะแนนได้ตามปกติ",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleCheckinClosed(id: string, checkinClosedForTournament: boolean) {
+    setMsg(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/tournaments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id,
+          action: "set_checkin_closed",
+          checkinClosedForTournament,
+        }),
+      });
+      const data = (await res.json()) as { tournaments?: TournamentRecord[]; error?: string };
+      if (!res.ok) {
+        setMsg({ type: "error", text: data.error ?? "อัปเดตสถานะปิด Check-in ไม่สำเร็จ" });
+        return;
+      }
+      if (data.tournaments) setTournaments(data.tournaments);
+      setMsg({
+        type: "ok",
+        text: checkinClosedForTournament
+          ? "ปิดรับ Check-in สำหรับทัวร์นาเมนต์นี้แล้ว (ลดภาระ Vercel จนกว่าจะสร้างทัวร์นาเมนต์ใหม่)"
+          : "เปิดระบบ Check-in กลับมาใช้งานตามปกติแล้ว",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadCsvTemplate() {
+    const sample =
+      "\uFEFFประเภท,ทีมA,ทีมB,วันที่,เวลา\r\n" +
+      "TEAM,DENT_1,MED,14/12/2570,18.00น\r\n" +
+      "MD,กรกช มาลี-นพคุณ วรสา (OOU),ชลกานต์ วโรภาษ-จิราเจต จันทร์คำ (MED),21/12/2570,18.20น\r\n";
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "cmu-badminton-import-template.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function handleCsvFileUpload(file?: File) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = typeof reader.result === "string" ? reader.result : "";
+      const cleaned = raw
+        .replace(/^\uFEFF/, "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith("ประเภท,") && !l.toLowerCase().startsWith("category,"))
+        .join("\n");
+      setImportText(cleaned);
+      setMsg({
+        type: "ok",
+        text: `โหลดไฟล์ ${file.name} (${cleaned.split("\n").filter(Boolean).length} แถว) เข้าช่อง Staging แล้ว — กดปุ่มวิเคราะห์ไฟล์เพื่อตรวจสอบก่อนบันทึก`,
+      });
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
   async function previewImport(e: FormEvent) {
     e.preventDefault();
     setMsg(null);
@@ -582,6 +674,92 @@ export default function ManageAdmin({
                       </div>
                     </button>
                   </div>
+
+                  {/* Post-Tournament Controls: Read-Only Freeze, Close Check-in, 1-Click Backup JSON */}
+                  <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 md:grid-cols-3">
+                    <div
+                      className={`flex flex-col justify-between rounded-2xl border p-4 ${
+                        activeT.frozen
+                          ? "border-amber-400 bg-amber-50/70"
+                          : "border-slate-200 bg-slate-50/60"
+                      }`}
+                    >
+                      <div>
+                        <p className="text-xs font-black text-slate-900">
+                          🔒 ล็อกผลทัวร์นาเมนต์ (Read-Only Freeze)
+                        </p>
+                        <p className="mt-1 text-[11px] text-slate-600">
+                          ป้องกันการแก้คะแนนย้อนหลัง + หยุด Polling อัตโนมัติ ลดการทำงาน Vercel เกือบ 100%
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => toggleFreeze(activeT.id, !activeT.frozen)}
+                        className={`mt-3 w-full rounded-xl px-3 py-2 text-xs font-black transition ${
+                          activeT.frozen
+                            ? "bg-amber-600 text-white hover:bg-amber-700"
+                            : "bg-slate-900 text-amber-300 hover:bg-slate-800"
+                        }`}
+                      >
+                        {activeT.frozen ? "ปลดล็อกผลทัวร์นาเมนต์" : "เปิดล็อกผล (Read-Only Freeze)"}
+                      </button>
+                    </div>
+
+                    <div
+                      className={`flex flex-col justify-between rounded-2xl border p-4 ${
+                        activeT.checkinClosedForTournament || activeT.frozen
+                          ? "border-rose-300 bg-rose-50/70"
+                          : "border-slate-200 bg-slate-50/60"
+                      }`}
+                    >
+                      <div>
+                        <p className="text-xs font-black text-slate-900">
+                          🚫 ปิดรับ Check-in (จบการแข่งขัน)
+                        </p>
+                        <p className="mt-1 text-[11px] text-slate-600">
+                          ปิดหน้า /checkin และหยุดเช็คข้อมูลจนกว่าจะสร้างทัวร์นาเมนต์ใหม่
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          toggleCheckinClosed(
+                            activeT.id,
+                            !activeT.checkinClosedForTournament
+                          )
+                        }
+                        className={`mt-3 w-full rounded-xl px-3 py-2 text-xs font-black transition ${
+                          activeT.checkinClosedForTournament
+                            ? "bg-emerald-700 text-white hover:bg-emerald-800"
+                            : "bg-rose-600 text-white hover:bg-rose-700"
+                        }`}
+                      >
+                        {activeT.checkinClosedForTournament
+                          ? "เปิดระบบ Check-in อีกครั้ง"
+                          : "ปิดรับ Check-in ทัวร์นาเมนต์นี้"}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+                      <div>
+                        <p className="text-xs font-black text-slate-900">
+                          💾 สำรองข้อมูลทั้งหมด (Backup JSON)
+                        </p>
+                        <p className="mt-1 text-[11px] text-slate-600">
+                          ดาวน์โหลดคะแนน, เช็กอิน, โลโก้ และประวัติทัวร์นาเมนต์เป็นไฟล์เดียวก่อนขึ้นปีใหม่
+                        </p>
+                      </div>
+                      <a
+                        href="/api/admin/backup"
+                        download
+                        className="mt-3 inline-flex w-full items-center justify-center rounded-xl bg-emerald-700 px-3 py-2 text-xs font-black text-white transition hover:bg-emerald-800"
+                      >
+                        ดาวน์โหลด Backup (.json) 1 คลิก
+                      </a>
+                    </div>
+                  </div>
                 </section>
               );
             })()}
@@ -746,12 +924,34 @@ export default function ManageAdmin({
         {tab === "import" && (
           <div className="space-y-5">
             <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="mb-2 text-base font-black">
-                นำเข้าข้อมูลสายแข่งขันแบบ Staging (Preview → Confirm)
-              </h2>
-              <p className="mb-3 text-xs text-slate-500">
-                วางข้อมูลแถวละ 1 แมตช์ (รูปแบบ: <code>ประเภท, ทีมA, ทีมB, วันที่, เวลา</code>) ระบบจะตรวจสอบความถูกต้องก่อนและไม่ทับข้อมูลจริงจนกว่าจะกดยืนยัน
-              </p>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-black">
+                    นำเข้าสายแข่งและรายชื่อปีหน้าจาก Excel / CSV (1-Click Staging Import)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    อัปโหลดไฟล์ <code>.csv</code> จาก Excel หรือวางข้อมูลแถวละ 1 แมตช์ (<code>ประเภท, ทีมA, ทีมB, วันที่, เวลา</code>) ระบบจะตรวจสอบความถูกต้องก่อนบันทึกจริง
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={downloadCsvTemplate}
+                    className="rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-800 hover:bg-purple-100"
+                  >
+                    ดาวน์โหลดไฟล์ตัวอย่าง (.csv)
+                  </button>
+                  <label className="cursor-pointer rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800">
+                    เลือกไฟล์ CSV / Excel
+                    <input
+                      type="file"
+                      accept=".csv,.tsv,.txt"
+                      className="hidden"
+                      onChange={(e) => handleCsvFileUpload(e.target.files?.[0])}
+                    />
+                  </label>
+                </div>
+              </div>
               <form onSubmit={previewImport} className="space-y-3">
                 <textarea
                   rows={4}

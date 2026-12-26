@@ -193,8 +193,12 @@ export async function saveTournaments(
   return tournaments;
 }
 
-export async function getActiveCheckinDisplayMode(): Promise<CheckinDisplayMode> {
+export async function getActiveTournament(): Promise<TournamentRecord | null> {
   const tournaments = await readTournaments();
-  const active = tournaments.find((t) => t.status === "active") ?? tournaments[0];
+  return tournaments.find((t) => t.status === "active") ?? tournaments[0] ?? null;
+}
+
+export async function getActiveCheckinDisplayMode(): Promise<CheckinDisplayMode> {
+  const active = await getActiveTournament();
   return active?.checkinDisplayMode ?? "day_play";
 }

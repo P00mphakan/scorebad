@@ -2,16 +2,17 @@ import BtmsDashboard from "@/components/BtmsDashboard";
 import { getServerSession } from "@/lib/auth";
 import { hydrateMatches } from "@/lib/data";
 import { mergeOrgMaps } from "@/lib/orgs";
-import { readCourts, readOrgOverrides, readOverlaysAsync } from "@/lib/store";
+import { readCourts, readOrgOverrides, readOverlaysAsync, readTournaments } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [user, overlays, orgOverrides, courts] = await Promise.all([
+  const [user, overlays, orgOverrides, courts, tournaments] = await Promise.all([
     getServerSession(),
     readOverlaysAsync(),
     readOrgOverrides(),
     readCourts(),
+    readTournaments(),
   ]);
   const initialMatches = hydrateMatches(overlays);
   const orgMaps = mergeOrgMaps(orgOverrides);
@@ -23,6 +24,7 @@ export default async function HomePage() {
       initialOrgLogos={orgMaps.logos}
       initialOrgShorts={orgMaps.shortNames}
       initialCourts={courts}
+      initialTournaments={tournaments}
     />
   );
 }

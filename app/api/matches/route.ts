@@ -3,7 +3,7 @@ import { getServerSession } from "@/lib/auth";
 import { BASE_MATCH_MAP, hydrateMatches } from "@/lib/data";
 import { publishRealtimeEvent } from "@/lib/realtime";
 import { verifySameOrigin } from "@/lib/security";
-import { readCourts, readOverlaysAsync, writeOverlayAsync } from "@/lib/store";
+import { getActiveTournament, readCourts, readOverlaysAsync, writeOverlayAsync } from "@/lib/store";
 import type { CategoryId } from "@/lib/types";
 
 export async function GET(req: Request) {
@@ -12,9 +12,10 @@ export async function GET(req: Request) {
   const courtParam = searchParams.get("court");
   const status = searchParams.get("status");
 
-  const [overlays, session] = await Promise.all([
+  const [overlays, session, activeTournament] = await Promise.all([
     readOverlaysAsync(),
     getServerSession(),
+    getActiveTournament(),
   ]);
   let matches = hydrateMatches(overlays);
 
@@ -25,20 +26,23 @@ export async function GET(req: Request) {
   }
   if (status) matches = matches.filter((m) => m.status === status);
 
-  // Strip internal usernames from unauthenticated public responses & enable short CDN cache
+  // Strip internal usernames from unauthenticated public responses & enable CDN cache
+  // When tournament is frozen (finished), cache longer (60s) to cut Vercel load to ~0
   if (!session) {
     matches = matches.map(({ updatedBy: _u, ...rest }) => rest);
+    const cacheHeader = activeTournament?.frozen
+      ? "public, s-maxage=60, stale-while-revalidate=300"
+      : "public, s-maxage=3, stale-while-revalidate=10";
     return NextResponse.json(
-      { matches },
-      {
-        headers: {
-          "Cache-Control": "public, s-maxage=3, stale-while-revalidate=10",
-        },
-      }
+      { matches, frozen: Boolean(activeTournament?.frozen) },
+      { headers: { "Cache-Control": cacheHeader } }
     );
   }
 
-  return NextResponse.json({ matches }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json(
+    { matches, frozen: Boolean(activeTournament?.frozen) },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }
 
 /**

@@ -46,7 +46,11 @@ import ArcadePodiumView from "@/components/ArcadePodiumView";
 // import PodiumView from "@/components/PodiumView";
 import { getBangkokNowParts, parseThaiDateNum } from "@/lib/checkin-gate";
 import { getOrgRoster } from "@/lib/data/rosters";
-import { exportPodiumCsv, exportPodiumPrintPdf } from "@/lib/podium-export";
+import {
+  exportOfficialClosingReport,
+  exportPodiumCsv,
+  exportPodiumPrintPdf,
+} from "@/lib/podium-export";
 import { ORG_LOGOS } from "@/lib/logos";
 import {
   CATEGORIES,
@@ -60,6 +64,7 @@ import {
   type HydratedMatch,
   type RubberScore,
   type SessionUser,
+  type TournamentRecord,
 } from "@/lib/types";
 
 type TabId =
@@ -127,6 +132,7 @@ export default function BtmsDashboard({
   initialOrgLogos,
   initialOrgShorts,
   initialCourts,
+  initialTournaments = [],
 }: {
   initialMatches: HydratedMatch[];
   initialUser: SessionUser | null;
@@ -134,8 +140,20 @@ export default function BtmsDashboard({
   initialOrgLogos?: Record<string, string>;
   initialOrgShorts?: Record<string, string>;
   initialCourts?: CourtConfig[];
+  initialTournaments?: TournamentRecord[];
 }) {
   const router = useRouter();
+  const activeTournament = useMemo(
+    () =>
+      initialTournaments.find((t) => t.status === "active") ??
+      initialTournaments[0] ??
+      null,
+    [initialTournaments]
+  );
+  const isTournamentFrozen = Boolean(activeTournament?.frozen);
+  const isCheckinClosed = Boolean(
+    activeTournament?.checkinClosedForTournament || activeTournament?.frozen
+  );
   const [matches, setMatches] = useState<HydratedMatch[]>(initialMatches);
   const [user, setUser] = useState<SessionUser | null>(initialUser);
   const [courts, setCourts] = useState<CourtConfig[]>(
@@ -295,6 +313,14 @@ export default function BtmsDashboard({
     const onOffline = () => setIsOnline(false);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+
+    // When tournament is frozen (finished), skip ALL background polling & focus refetches to keep Vercel load near 0!
+    if (isTournamentFrozen) {
+      return () => {
+        window.removeEventListener("online", onOnline);
+        window.removeEventListener("offline", onOffline);
+      };
+    }
 
     const onVisible = () => {
       if (document.visibilityState === "visible") refreshMatches();
@@ -1302,6 +1328,22 @@ export default function BtmsDashboard({
                         PDF
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        exportOfficialClosingReport(
+                          matches,
+                          orgNames,
+                          orgShorts,
+                          activeTournament?.name
+                        );
+                        setMobileMenu(false);
+                      }}
+                      className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/90 px-2 py-1.5 text-[11px] font-black text-slate-950 transition hover:bg-amber-400"
+                    >
+                      <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+                      รายงานปิดโครงการ
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1465,18 +1507,28 @@ export default function BtmsDashboard({
                       </p>
                     </div>
                   </div>
-                  <Link
-                    href="/checkin"
-                    className="flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/40 bg-emerald-500 px-4 py-3 text-white shadow-lg shadow-emerald-950/25 transition hover:bg-emerald-400 active:scale-[0.98]"
-                  >
-                    <UserCheck className="h-5 w-5 shrink-0" />
-                    <div className="text-left leading-tight">
-                      <p className="text-sm font-black">Check-in</p>
-                      <p className="text-[11px] font-semibold text-emerald-50">
-                        รายงานตัวนักกีฬา
-                      </p>
+                  {isCheckinClosed ? (
+                    <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-white/80 backdrop-blur">
+                      <Lock className="h-4 w-4 shrink-0" />
+                      <div className="text-left leading-tight">
+                        <p className="text-xs font-black">ปิดรับ Check-in</p>
+                        <p className="text-[10px] text-purple-100">การแข่งขันจบลงแล้ว</p>
+                      </div>
                     </div>
-                  </Link>
+                  ) : (
+                    <Link
+                      href="/checkin"
+                      className="flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-300/40 bg-emerald-500 px-4 py-3 text-white shadow-lg shadow-emerald-950/25 transition hover:bg-emerald-400 active:scale-[0.98]"
+                    >
+                      <UserCheck className="h-5 w-5 shrink-0" />
+                      <div className="text-left leading-tight">
+                        <p className="text-sm font-black">Check-in</p>
+                        <p className="text-[11px] font-semibold text-emerald-50">
+                          รายงานตัวนักกีฬา
+                        </p>
+                      </div>
+                    </Link>
+                  )}
                 </div>
               </div>
             </section>
@@ -1542,6 +1594,7 @@ export default function BtmsDashboard({
                 orgNames={orgNames}
                 orgShorts={orgShorts}
                 isAdmin={user?.role === "admin"}
+                tournaments={initialTournaments}
                 onJumpToBracket={(catId) => {
                   setCategory(catId);
                   setActiveTab("สายการแข่งขัน");

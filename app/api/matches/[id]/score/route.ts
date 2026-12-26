@@ -12,6 +12,7 @@ import { verifySameOrigin } from "@/lib/security";
 import {
   appendScoreEvent,
   deleteOverlayAsync,
+  getActiveTournament,
   readCourts,
   readOverlaysAsync,
   writeOverlayAsync,
@@ -35,6 +36,17 @@ export async function POST(
     return NextResponse.json(
       { error: "บัญชีของคุณยังรออนุมัติสิทธิ์จากผู้ดูแลระบบ (Admin)" },
       { status: 403 }
+    );
+  }
+
+  const activeTournament = await getActiveTournament();
+  if (activeTournament?.frozen) {
+    return NextResponse.json(
+      {
+        error:
+          "ทัวร์นาเมนต์นี้ถูกล็อกผลแล้ว (Read-Only Freeze) ไม่สามารถแก้ไขคะแนนได้ — ปลดล็อกได้ที่ /admin/manage",
+      },
+      { status: 423 }
     );
   }
 

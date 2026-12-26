@@ -105,6 +105,8 @@ export type TournamentRecord = {
   teamDates: string[];
   pairDates: string[];
   checkinDisplayMode?: CheckinDisplayMode; // default "day_play"
+  frozen?: boolean; // Read-Only Freeze after tournament ends (disables scoring & stops Vercel polling)
+  checkinClosedForTournament?: boolean; // Permanently closes /checkin for finished tournament until next tournament
   templateFromId?: string;
   createdAt: string;
   archivedAt?: string;

@@ -3,11 +3,15 @@
 import { useMemo, useState } from "react";
 import {
   Award,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
   Crown,
   Download,
   FileSpreadsheet,
   Gamepad2,
   GitBranch,
+  History,
   LayoutGrid,
   Printer,
   ShieldCheck,
@@ -18,12 +22,14 @@ import {
 import { OrgLogo } from "@/components/BracketTree";
 import RibbonConfetti from "@/components/RibbonConfetti";
 import { getTeamRosterByTeamCode } from "@/lib/data/rosters";
+import { exportOfficialClosingReport } from "@/lib/podium-export";
 import {
   CATEGORIES,
   type BracketSlot,
   type CategoryId,
   type CategoryMeta,
   type HydratedMatch,
+  type TournamentRecord,
 } from "@/lib/types";
 
 const FULL_CATEGORY_TITLES: Record<CategoryId, string> = {
@@ -38,7 +44,7 @@ const FULL_CATEGORY_TITLES: Record<CategoryId, string> = {
   OPEN: "ประเภท Open",
 };
 
-type PodiumSelection = "MEDAL_TALLY" | "ALL_SUMMARY" | CategoryId;
+type PodiumSelection = "MEDAL_TALLY" | "ALL_SUMMARY" | "HALL_OF_FAME" | CategoryId;
 
 /** Custom Arcade-style Shuttlecock SVG (ลูกขนเป็ด) */
 function ShuttlecockSvg({ className = "h-10 w-10" }: { className?: string }) {
@@ -647,6 +653,7 @@ export default function ArcadePodiumView({
   orgNames,
   orgShorts,
   isAdmin = false,
+  tournaments = [],
   onJumpToBracket,
   onCelebrate,
 }: {
@@ -655,6 +662,7 @@ export default function ArcadePodiumView({
   orgNames: Record<string, string>;
   orgShorts: Record<string, string>;
   isAdmin?: boolean;
+  tournaments?: TournamentRecord[];
   onJumpToBracket?: (catId: CategoryId) => void;
   onCelebrate?: () => void;
 }) {
@@ -665,6 +673,7 @@ export default function ArcadePodiumView({
 
   // Default to Medal Tally table as the main page of Podium
   const [selection, setSelection] = useState<PodiumSelection>("MEDAL_TALLY");
+  const [expandedOrgKey, setExpandedOrgKey] = useState<string | null>(null);
   // Fires automatically when entering/reloading Podium, and on every category switch
   const [ribbonBurstKey, setRibbonBurstKey] = useState(1);
 
@@ -676,7 +685,9 @@ export default function ArcadePodiumView({
 
   const active = useMemo(
     () =>
-      selection === "ALL_SUMMARY" || selection === "MEDAL_TALLY"
+      selection === "ALL_SUMMARY" ||
+      selection === "MEDAL_TALLY" ||
+      selection === "HALL_OF_FAME"
         ? null
         : podiums.find((p) => p.meta.id === selection) ?? podiums[0],
     [podiums, selection]
@@ -690,6 +701,55 @@ export default function ArcadePodiumView({
   const shortOrg = (org: string) => orgShorts[org] ?? org;
   const fullOrg = (org: string) =>
     orgNames[org] ?? orgNames[org.toUpperCase()] ?? org;
+
+  // Detailed medal breakdown per org (for click-to-expand in Medal Tally table)
+  const medalsByOrg = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        categoryId: CategoryId;
+        categoryShort: string;
+        categoryFull: string;
+        tier: "gold" | "silver" | "bronze";
+        entryName: string;
+      }[]
+    >();
+    const pushItem = (
+      org: string,
+      p: CategoryPodiumData,
+      tier: "gold" | "silver" | "bronze",
+      entryName: string
+    ) => {
+      const k = org.toUpperCase();
+      const arr = map.get(k) ?? [];
+      arr.push({
+        categoryId: p.meta.id,
+        categoryShort: p.meta.shortName,
+        categoryFull: p.fullTitle,
+        tier,
+        entryName,
+      });
+      map.set(k, arr);
+    };
+    for (const p of podiums) {
+      if (p.gold) {
+        for (const org of extractSlotOrgs(p.gold, p.meta.id)) {
+          pushItem(org, p, "gold", p.gold.name);
+        }
+      }
+      if (p.silver) {
+        for (const org of extractSlotOrgs(p.silver, p.meta.id)) {
+          pushItem(org, p, "silver", p.silver.name);
+        }
+      }
+      for (const b of p.bronze) {
+        for (const org of extractSlotOrgs(b, p.meta.id)) {
+          pushItem(org, p, "bronze", b.name);
+        }
+      }
+    }
+    return map;
+  }, [podiums]);
 
   // Medal tally per organization for official summary export
   const medalTally = useMemo(() => {
@@ -1098,6 +1158,19 @@ export default function ArcadePodiumView({
             สรุปรวมทุกประเภท
           </button>
 
+          <button
+            type="button"
+            onClick={() => selectPodium("HALL_OF_FAME")}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-black whitespace-nowrap transition ${
+              selection === "HALL_OF_FAME"
+                ? "bg-slate-900 text-amber-300 shadow-sm"
+                : "border border-slate-200 bg-white text-slate-700"
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            Hall of Fame
+          </button>
+
           {podiums.map((p) => {
             const isSelected = selection === p.meta.id;
             const isDecided = p.status === "decided";
@@ -1209,6 +1282,9 @@ export default function ArcadePodiumView({
                       <tbody className="divide-y divide-slate-100">
                         {medalTally.map((row, idx) => {
                           const rank = idx + 1;
+                          const orgKey = row.org.toUpperCase();
+                          const isExpanded = expandedOrgKey === orgKey;
+                          const details = medalsByOrg.get(orgKey) ?? [];
                           const rankStyle =
                             rank === 1
                               ? "border-amber-400 bg-amber-100 text-amber-900 shadow-2xs"
@@ -1227,75 +1303,137 @@ export default function ArcadePodiumView({
                               : "bg-white hover:bg-[#fffdf5]";
 
                           return (
-                            <tr
-                              key={row.org}
-                              className={`transition ${rowHighlight}`}
-                            >
-                              <td className="py-2.5 pr-1 pl-3 text-center sm:py-3 sm:pl-4">
-                                <span
-                                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-black tabular-nums sm:h-8 sm:w-8 ${rankStyle}`}
-                                >
-                                  {rank}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-2 sm:py-3 sm:px-3">
-                                <div className="flex items-center gap-2.5 sm:gap-3">
-                                  <OrgLogo
-                                    org={row.org}
-                                    logos={orgLogos}
-                                    size="sm"
-                                  />
-                                  <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className="text-xs font-black text-slate-900 sm:text-sm">
-                                        {fullOrg(row.org)}
-                                      </span>
-                                      <span className="rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-700 ring-1 ring-purple-100">
-                                        {shortOrg(row.org)}
-                                      </span>
+                            <>
+                              <tr
+                                key={row.org}
+                                onClick={() =>
+                                  setExpandedOrgKey(isExpanded ? null : orgKey)
+                                }
+                                className={`cursor-pointer transition ${rowHighlight}`}
+                                title="คลิกเพื่อดูรายละเอียดเหรียญที่ได้รับ"
+                              >
+                                <td className="py-2.5 pr-1 pl-3 text-center sm:py-3 sm:pl-4">
+                                  <span
+                                    className={`inline-flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-black tabular-nums sm:h-8 sm:w-8 ${rankStyle}`}
+                                  >
+                                    {rank}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-2 sm:py-3 sm:px-3">
+                                  <div className="flex items-center gap-2.5 sm:gap-3">
+                                    <OrgLogo
+                                      org={row.org}
+                                      logos={orgLogos}
+                                      size="sm"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-xs font-black text-slate-900 sm:text-sm">
+                                          {fullOrg(row.org)}
+                                        </span>
+                                        <span className="rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-700 ring-1 ring-purple-100">
+                                          {shortOrg(row.org)}
+                                        </span>
+                                        {isExpanded ? (
+                                          <ChevronUp className="h-3.5 w-3.5 text-purple-600" />
+                                        ) : (
+                                          <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                                        )}
+                                      </div>
                                     </div>
                                   </div>
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
-                                {row.gold > 0 ? (
-                                  <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-900 ring-1 ring-amber-300/80 sm:text-sm">
-                                    {row.gold}
+                                </td>
+                                <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
+                                  {row.gold > 0 ? (
+                                    <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-900 ring-1 ring-amber-300/80 sm:text-sm">
+                                      {row.gold}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs font-semibold text-slate-300">
+                                      0
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
+                                  {row.silver > 0 ? (
+                                    <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-black text-slate-800 ring-1 ring-slate-300/80 sm:text-sm">
+                                      {row.silver}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs font-semibold text-slate-300">
+                                      0
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
+                                  {row.bronze > 0 ? (
+                                    <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-orange-100 px-2 py-0.5 text-xs font-black text-orange-900 ring-1 ring-orange-300/80 sm:text-sm">
+                                      {row.bronze}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs font-semibold text-slate-300">
+                                      0
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 pr-3 pl-1.5 text-center tabular-nums sm:py-3 sm:pr-4">
+                                  <span className="inline-flex min-w-[32px] items-center justify-center rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-black text-amber-300 shadow-2xs sm:text-sm">
+                                    {row.total}
                                   </span>
-                                ) : (
-                                  <span className="text-xs font-semibold text-slate-300">
-                                    0
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
-                                {row.silver > 0 ? (
-                                  <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-black text-slate-800 ring-1 ring-slate-300/80 sm:text-sm">
-                                    {row.silver}
-                                  </span>
-                                ) : (
-                                  <span className="text-xs font-semibold text-slate-300">
-                                    0
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
-                                {row.bronze > 0 ? (
-                                  <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-orange-100 px-2 py-0.5 text-xs font-black text-orange-900 ring-1 ring-orange-300/80 sm:text-sm">
-                                    {row.bronze}
-                                  </span>
-                                ) : (
-                                  <span className="text-xs font-semibold text-slate-300">
-                                    0
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-2.5 pr-3 pl-1.5 text-center tabular-nums sm:py-3 sm:pr-4">
-                                <span className="inline-flex min-w-[32px] items-center justify-center rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-black text-amber-300 shadow-2xs sm:text-sm">
-                                  {row.total}
-                                </span>
-                              </td>
-                            </tr>
+                                </td>
+                              </tr>
+                              {isExpanded && details.length > 0 && (
+                                <tr
+                                  key={`${row.org}-details`}
+                                  className="bg-[#fffdf5]"
+                                >
+                                  <td colSpan={6} className="px-3 py-3 sm:px-6">
+                                    <div className="rounded-2xl border border-amber-200/80 bg-white p-3 shadow-2xs">
+                                      <p className="mb-2 text-[11px] font-black text-purple-900">
+                                        รายละเอียดเหรียญรางวัลของ {fullOrg(row.org)} ({shortOrg(row.org)})
+                                      </p>
+                                      <div className="space-y-1.5">
+                                        {details.map((d, di) => (
+                                          <div
+                                            key={`${d.categoryId}-${d.tier}-${di}`}
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs"
+                                          >
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <span className="text-sm">
+                                                {d.tier === "gold"
+                                                  ? "🥇"
+                                                  : d.tier === "silver"
+                                                  ? "🥈"
+                                                  : "🥉"}
+                                              </span>
+                                              <span className="rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-black text-amber-300">
+                                                {d.categoryShort}
+                                              </span>
+                                              <span className="font-bold text-slate-700">
+                                                {d.categoryFull}
+                                              </span>
+                                              <span className="font-black text-slate-900">
+                                                · {d.entryName}
+                                              </span>
+                                            </div>
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                selectPodium(d.categoryId);
+                                              }}
+                                              className="rounded-lg border border-purple-200 bg-purple-50 px-2 py-1 text-[10px] font-extrabold text-purple-800 hover:bg-purple-100"
+                                            >
+                                              ดูโพเดียม →
+                                            </button>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </>
                           );
                         })}
                       </tbody>
@@ -1321,6 +1459,130 @@ export default function ArcadePodiumView({
                     </table>
                   </div>
                 )}
+              </div>
+            </section>
+          ) : selection === "HALL_OF_FAME" ? (
+            /* HALL OF FAME (คลังประวัติย้อนหลังรายปี) */
+            <section className="space-y-4">
+              <div className="relative overflow-hidden rounded-[24px] border-2 border-[#f4e2a4] bg-gradient-to-r from-[#fffbeb] via-[#fef6d6] to-[#fdeca8]/75 px-4 py-4 sm:px-6">
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-amber-300 shadow">
+                      <History className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-black text-slate-900 sm:text-xl">
+                        Hall of Fame · คลังประวัติทำเนียบแชมป์รายปี
+                      </h2>
+                      <p className="text-xs font-semibold text-slate-600">
+                        บันทึกประวัติผู้ชนะเลิศและตารางเหรียญย้อนหลังในแต่ละปีการศึกษา
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-slate-900 px-3 py-1 text-xs font-black text-amber-300">
+                    {Math.max(1, tournaments.length)} ฤดูกาล
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                {(tournaments.length > 0
+                  ? tournaments
+                  : [
+                      {
+                        id: "cmu-2569",
+                        name: "การแข่งขันกีฬาแบดมินตันบุคลากร มหาวิทยาลัยเชียงใหม่ ประจำปี 2569",
+                        season: "2569",
+                        status: "active" as const,
+                        teamDates: [],
+                        pairDates: [],
+                        createdAt: new Date().toISOString(),
+                      },
+                    ]
+                ).map((t) => {
+                  const isCurrent = t.status === "active";
+                  const champs =
+                    isCurrent
+                      ? podiums
+                          .filter((p) => p.gold)
+                          .map((p) => ({
+                            category: p.meta.shortName,
+                            winner: p.gold!.name,
+                            org: p.gold!.org,
+                          }))
+                      : t.summary?.champions ?? [];
+
+                  return (
+                    <div
+                      key={t.id}
+                      className="rounded-[24px] border border-[#efe2b8] bg-white p-4 shadow-sm sm:p-5"
+                    >
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-black text-amber-300">
+                              ปี {t.season}
+                            </span>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                isCurrent
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {isCurrent ? "รายการปัจจุบัน" : "ประวัติย้อนหลัง (Archived)"}
+                            </span>
+                          </div>
+                          <h3 className="mt-1 text-sm font-black text-slate-900 sm:text-base">
+                            {t.name}
+                          </h3>
+                        </div>
+                        {isCurrent && (
+                          <button
+                            type="button"
+                            onClick={() => selectPodium("MEDAL_TALLY")}
+                            className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-900 hover:bg-amber-100"
+                          >
+                            ดูตารางเหรียญรวม →
+                          </button>
+                        )}
+                      </div>
+
+                      {champs.length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          ยังไม่มีข้อมูลทำเนียบแชมป์สำหรับรายการนี้
+                        </p>
+                      ) : (
+                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                          {champs.map((ch) => (
+                            <div
+                              key={`${t.id}-${ch.category}`}
+                              className="flex items-center gap-2.5 rounded-2xl border border-amber-200/70 bg-[#fffdf5] p-2.5"
+                            >
+                              <OrgLogo org={ch.org} logos={orgLogos} size="sm" />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[9px] font-black text-amber-300">
+                                    {ch.category}
+                                  </span>
+                                  <span className="text-[10px] font-extrabold text-amber-700">
+                                    🥇 ชนะเลิศ
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 truncate text-xs font-black text-slate-900">
+                                  {ch.winner}
+                                </div>
+                                <div className="truncate text-[10px] font-semibold text-slate-500">
+                                  {fullOrg(ch.org)} ({shortOrg(ch.org)})
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </section>
           ) : selection === "ALL_SUMMARY" ? (
@@ -1936,6 +2198,38 @@ export default function ArcadePodiumView({
                 )}
               </button>
 
+              {/* Dedicated Menu: Hall of Fame */}
+              <button
+                type="button"
+                onClick={() => selectPodium("HALL_OF_FAME")}
+                className={`relative flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition ${
+                  selection === "HALL_OF_FAME"
+                    ? "border-slate-900 bg-slate-50 shadow-sm ring-2 ring-slate-200"
+                    : "border-slate-200/80 bg-white hover:border-slate-400"
+                }`}
+              >
+                <div
+                  className={`z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border shadow-2xs ${
+                    selection === "HALL_OF_FAME"
+                      ? "border-slate-900 bg-slate-900 text-amber-300"
+                      : "border-slate-200 bg-slate-50 text-slate-700"
+                  }`}
+                >
+                  <History className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-black text-slate-900">
+                    Hall of Fame (ประวัติรายปี)
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] font-semibold text-slate-500">
+                    ทำเนียบแชมป์ย้อนหลัง ({Math.max(1, tournaments.length)} ปี)
+                  </div>
+                </div>
+                {selection === "HALL_OF_FAME" && (
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-slate-900 ring-4 ring-slate-200" />
+                )}
+              </button>
+
               {podiums.map((p) => {
                 const isSelected = selection === p.meta.id;
                 const isDecided = p.status === "decided";
@@ -2019,6 +2313,21 @@ export default function ArcadePodiumView({
                   พิมพ์ / PDF
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() =>
+                  exportOfficialClosingReport(
+                    matches,
+                    orgNames,
+                    orgShorts,
+                    tournaments.find((t) => t.status === "active")?.name
+                  )
+                }
+                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-2.5 py-2 text-[11px] font-black text-slate-950 shadow-2xs transition hover:bg-amber-400"
+              >
+                <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+                รายงานปิดโครงการ (Closing Report)
+              </button>
               <p className="mt-1.5 flex items-center gap-1 text-[10px] font-medium text-purple-700/80">
                 <Download className="h-3 w-3 shrink-0" />
                 รวมอันดับ 1–4 ครบทั้ง {CATEGORIES.length} ประเภท + ตารางเหรียญรวม

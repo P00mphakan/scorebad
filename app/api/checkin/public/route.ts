@@ -4,6 +4,7 @@ import { publishRealtimeEvent } from "@/lib/realtime";
 import { checkRateLimit, verifySameOrigin } from "@/lib/security";
 import {
   getActiveCheckinDisplayMode,
+  getActiveTournament,
   readCheckinGates,
   readCheckins,
   writeCheckin,
@@ -19,6 +20,18 @@ export async function GET(req: Request) {
   if (limited) return limited;
   const { searchParams } = new URL(req.url);
   const key = searchParams.get("key");
+  const activeTournament = await getActiveTournament();
+  if (activeTournament?.checkinClosedForTournament || activeTournament?.frozen) {
+    return NextResponse.json(
+      {
+        checkins: {},
+        checkinDisplayMode: activeTournament.checkinDisplayMode ?? "day_play",
+        checkinGates: {},
+        tournamentClosed: true,
+      },
+      { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" } }
+    );
+  }
   const [checkins, checkinDisplayMode, checkinGates] = await Promise.all([
     readCheckins(),
     getActiveCheckinDisplayMode(),
@@ -55,6 +68,18 @@ export async function POST(req: Request) {
     reporterName?: string;
     date?: string;
   };
+
+  const activeTournament = await getActiveTournament();
+  if (activeTournament?.checkinClosedForTournament || activeTournament?.frozen) {
+    return NextResponse.json(
+      {
+        error: "ทัวร์นาเมนต์นี้จบการแข่งขันแล้ว ปิดรับรายงานตัวจนกว่าจะสร้างทัวร์นาเมนต์ใหม่",
+        gateClosed: true,
+        tournamentClosed: true,
+      },
+      { status: 403 }
+    );
+  }
 
   // Enforce per-day Check-in Power Switch / Auto-Schedule Gate (Default: CLOSED)
   const targetDate = (body.date ?? "").trim() || getBangkokNowParts().thaiDateStr;

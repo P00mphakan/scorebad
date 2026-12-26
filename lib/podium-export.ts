@@ -1,3 +1,4 @@
+import { getTeamRosterByTeamCode } from "@/lib/data/rosters";
 import {
   CATEGORIES,
   type BracketSlot,
@@ -494,6 +495,212 @@ export function exportPodiumPrintPdf(
     </thead>
     <tbody>${tallyRowsHtml}</tbody>
   </table>
+</body>
+</html>`);
+  win.document.close();
+}
+
+/**
+ * Official Closing Report (รายงานปิดโครงการอย่างเป็นทางการ สำหรับผู้บริหาร มช.)
+ */
+export function exportOfficialClosingReport(
+  matches: HydratedMatch[],
+  orgNames: Record<string, string>,
+  orgShorts: Record<string, string>,
+  tournamentName = "การแข่งขันกีฬาแบดมินตันบุคลากร มหาวิทยาลัยเชียงใหม่ ประจำปี 2569"
+) {
+  const podiums = computeAllPodiums(matches);
+  const medalTally = computeMedalTally(podiums);
+  const playable = matches.filter((m) => m.status !== "bye");
+  const finished = playable.filter((m) => m.status === "finished");
+  const orgSet = new Set<string>();
+  const athleteSet = new Set<string>();
+  for (const m of matches) {
+    if (m.roundIndex !== 0) continue;
+    for (const s of [m.slotA, m.slotB]) {
+      if (!s || s.isBye) continue;
+      if (s.org && s.org !== "-") orgSet.add(s.org.toUpperCase());
+      if (m.category === "OPEN" && s.name) {
+        for (const pm of s.name.matchAll(/\(([A-Za-z0-9_]+)\)/g)) {
+          if (pm[1]) orgSet.add(pm[1].toUpperCase());
+        }
+      }
+      if (m.category !== "TEAM" && s.name) {
+        for (const raw of s.name.split("-")) {
+          const clean = raw.replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+          if (clean.length >= 2) athleteSet.add(clean);
+        }
+      }
+    }
+  }
+
+  const shortOrg = (org: string) => orgShorts[org] ?? org;
+  const fullOrg = (org: string) =>
+    orgNames[org] ?? orgNames[org.toUpperCase()] ?? org;
+  const esc = (s: string) =>
+    s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const win = window.open("", "_blank", "width=1100,height=800");
+  if (!win) {
+    alert("กรุณาอนุญาต Pop-up เพื่อเปิดรายงานปิดโครงการ");
+    return;
+  }
+
+  const nowThai = new Intl.DateTimeFormat("th-TH", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "Asia/Bangkok",
+  }).format(new Date());
+
+  const totalGold = medalTally.reduce((s, r) => s + r.gold, 0);
+  const totalSilver = medalTally.reduce((s, r) => s + r.silver, 0);
+  const totalBronze = medalTally.reduce((s, r) => s + r.bronze, 0);
+  const totalAll = medalTally.reduce((s, r) => s + r.total, 0);
+
+  const tallyHtml = medalTally
+    .map(
+      (t, i) => `
+      <tr>
+        <td style="text-align:center;font-weight:800;">${i + 1}</td>
+        <td><strong>${esc(fullOrg(t.org))}</strong> <span style="color:#6d28d9;font-weight:700;">(${esc(shortOrg(t.org))})</span></td>
+        <td style="text-align:center;font-weight:800;color:#b45309;">${t.gold}</td>
+        <td style="text-align:center;font-weight:800;color:#475569;">${t.silver}</td>
+        <td style="text-align:center;font-weight:800;color:#c2410c;">${t.bronze}</td>
+        <td style="text-align:center;font-weight:900;">${t.total}</td>
+      </tr>`
+    )
+    .join("");
+
+  const categoriesHtml = podiums
+    .map((p) => {
+      const renderSlot = (slot: BracketSlot | null) => {
+        if (!slot) return `<span style="color:#94a3b8;">-</span>`;
+        const members = p.meta.isTeam ? getTeamRosterByTeamCode(slot.name) : [];
+        const memberHtml =
+          members.length > 0
+            ? `<div style="margin-top:3px;font-size:10px;color:#475569;">สมาชิก: ${esc(members.join(", "))}</div>`
+            : "";
+        return `<div><strong>${esc(slot.name)}</strong> <span style="font-size:11px;color:#6d28d9;">(${esc(shortOrg(slot.org))})</span>${memberHtml}</div>`;
+      };
+      const bronzeHtml =
+        p.bronze.length > 0
+          ? p.bronze.map((b) => `<div style="margin-bottom:4px;">${renderSlot(b)}</div>`).join("")
+          : `<span style="color:#94a3b8;">-</span>`;
+      return `
+      <tr>
+        <td><strong>${esc(p.meta.shortName)}</strong><br/><span style="font-size:11px;color:#475569;">${esc(p.fullTitle)}</span></td>
+        <td>${renderSlot(p.gold)}</td>
+        <td>${renderSlot(p.silver)}</td>
+        <td>${bronzeHtml}</td>
+        <td style="text-align:center;font-weight:700;">${esc(p.finalScore ?? "-")}</td>
+      </tr>`;
+    })
+    .join("");
+
+  win.document.open();
+  win.document.write(`<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>รายงานปิดโครงการ · ${esc(tournamentName)}</title>
+  <style>
+    @page { size: A4 landscape; margin: 12mm; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Sarabun", "Noto Sans Thai", sans-serif; color: #0f172a; margin: 0; padding: 20px; }
+    .hero { border-bottom: 3px solid #4c1d95; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .hero h1 { margin: 0; font-size: 20px; color: #1e1640; }
+    .hero p { margin: 4px 0 0; font-size: 12px; color: #475569; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+    .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px; background: #faf8ff; }
+    .kpi .num { font-size: 22px; font-weight: 900; color: #4c1d95; }
+    .kpi .lbl { font-size: 11px; color: #475569; margin-top: 2px; }
+    h2 { font-size: 15px; margin: 18px 0 8px; color: #4c1d95; border-left: 4px solid #f59e0b; padding-left: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-bottom: 14px; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 9px; vertical-align: top; text-align: left; }
+    th { background: #f3e8ff; color: #3b0764; font-weight: 800; }
+    tr:nth-child(even) td { background: #fafafa; }
+    .no-print { margin-bottom: 14px; }
+    .btn { background: #4c1d95; color: #fff; border: none; border-radius: 8px; padding: 9px 18px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    .sign { display: grid; grid-template-columns: repeat(2, 1fr); gap: 40px; margin-top: 28px; text-align: center; font-size: 12px; }
+    @media print { .no-print { display: none; } body { padding: 0; } .page-break { page-break-before: always; } }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <button class="btn" onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF รายงานปิดโครงการ</button>
+  </div>
+  <div class="hero">
+    <div>
+      <h1>รายงานสรุปผลการแข่งขัน (Official Closing Report)</h1>
+      <p>${esc(tournamentName)}</p>
+    </div>
+    <div style="text-align:right;font-size:11px;color:#475569;">
+      <div>ออกรายงานเมื่อ: ${esc(nowThai)}</div>
+      <div>ระบบจัดการแข่งขัน CMU Badminton</div>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="num">${orgSet.size}</div><div class="lbl">หน่วยงาน / คณะที่เข้าร่วม</div></div>
+    <div class="kpi"><div class="num">${athleteSet.size}</div><div class="lbl">นักกีฬาที่เข้าร่วม (ไม่ซ้ำชื่อ)</div></div>
+    <div class="kpi"><div class="num">${finished.length} / ${playable.length}</div><div class="lbl">แมตช์ที่แข่งขันเสร็จสิ้น</div></div>
+    <div class="kpi"><div class="num">${CATEGORIES.length} ประเภท</div><div class="lbl">เหรียญรางวัลรวม ${totalAll} เหรียญ</div></div>
+  </div>
+
+  <h2>1. ตารางสรุปเหรียญรางวัลรวมตามหน่วยงาน</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:7%;text-align:center;">อันดับ</th>
+        <th>หน่วยงาน / คณะ</th>
+        <th style="width:11%;text-align:center;">🥇 ทอง</th>
+        <th style="width:11%;text-align:center;">🥈 เงิน</th>
+        <th style="width:11%;text-align:center;">🥉 ทองแดง</th>
+        <th style="width:11%;text-align:center;">รวม</th>
+      </tr>
+    </thead>
+    <tbody>${tallyHtml}</tbody>
+    <tfoot>
+      <tr style="background:#fffbeb;font-weight:900;">
+        <td colspan="2" style="text-align:right;">รวมทั้งหมด</td>
+        <td style="text-align:center;color:#b45309;">${totalGold}</td>
+        <td style="text-align:center;color:#475569;">${totalSilver}</td>
+        <td style="text-align:center;color:#c2410c;">${totalBronze}</td>
+        <td style="text-align:center;color:#4c1d95;">${totalAll}</td>
+      </tr>
+    </tfoot>
+  </table>
+
+  <div class="page-break"></div>
+  <h2>2. ทำเนียบผู้ได้รับเหรียญรางวัลแยกตามประเภท (อันดับ 1–4 ครบทั้ง ${CATEGORIES.length} ประเภท)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:17%;">ประเภทการแข่งขัน</th>
+        <th style="width:24%;">🥇 ชนะเลิศอันดับ 1 (เหรียญทอง)</th>
+        <th style="width:24%;">🥈 ชนะเลิศอันดับ 2 (เหรียญเงิน)</th>
+        <th style="width:26%;">🥉 อันดับ 3 และ 4 ร่วม (เหรียญทองแดง)</th>
+        <th style="width:9%;text-align:center;">ผลรอบชิง</th>
+      </tr>
+    </thead>
+    <tbody>${categoriesHtml}</tbody>
+  </table>
+
+  <div class="sign">
+    <div>
+      <p>ลงชื่อ ...........................................................</p>
+      <p>( ........................................................... )</p>
+      <p>ประธานคณะกรรมการจัดการแข่งขัน</p>
+    </div>
+    <div>
+      <p>ลงชื่อ ...........................................................</p>
+      <p>( ........................................................... )</p>
+      <p>ผู้บันทึกและตรวจสอบผลการแข่งขัน</p>
+    </div>
+  </div>
 </body>
 </html>`);
   win.document.close();
