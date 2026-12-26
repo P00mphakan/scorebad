@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
+  Award,
   Crown,
   Download,
   FileSpreadsheet,
@@ -37,7 +38,7 @@ const FULL_CATEGORY_TITLES: Record<CategoryId, string> = {
   OPEN: "ประเภท Open",
 };
 
-type PodiumSelection = "ALL_SUMMARY" | CategoryId;
+type PodiumSelection = "MEDAL_TALLY" | "ALL_SUMMARY" | CategoryId;
 
 /** Custom Arcade-style Shuttlecock SVG (ลูกขนเป็ด) */
 function ShuttlecockSvg({ className = "h-10 w-10" }: { className?: string }) {
@@ -624,6 +625,22 @@ function CompactSummaryPodiumCard({
   );
 }
 
+function extractSlotOrgs(slot: BracketSlot, category: CategoryId): string[] {
+  if (category === "OPEN" && slot.name) {
+    const found: string[] = [];
+    const seen = new Set<string>();
+    for (const m of slot.name.matchAll(/\(([A-Za-z0-9_]+)\)/g)) {
+      const code = m[1]?.trim();
+      if (code && !seen.has(code.toUpperCase())) {
+        seen.add(code.toUpperCase());
+        found.push(code);
+      }
+    }
+    if (found.length > 0) return found;
+  }
+  return slot.org && slot.org !== "-" ? [slot.org] : [];
+}
+
 export default function ArcadePodiumView({
   matches,
   orgLogos,
@@ -646,13 +663,8 @@ export default function ArcadePodiumView({
     [matches]
   );
 
-  // Default to first decided category (e.g. TEAM) or ALL_SUMMARY
-  const defaultSelection = useMemo<PodiumSelection>(() => {
-    const firstDecided = podiums.find((p) => p.status === "decided");
-    return firstDecided?.meta.id ?? "ALL_SUMMARY";
-  }, [podiums]);
-
-  const [selection, setSelection] = useState<PodiumSelection>(defaultSelection);
+  // Default to Medal Tally table as the main page of Podium
+  const [selection, setSelection] = useState<PodiumSelection>("MEDAL_TALLY");
   // Fires automatically when entering/reloading Podium, and on every category switch
   const [ribbonBurstKey, setRibbonBurstKey] = useState(1);
 
@@ -664,7 +676,7 @@ export default function ArcadePodiumView({
 
   const active = useMemo(
     () =>
-      selection === "ALL_SUMMARY"
+      selection === "ALL_SUMMARY" || selection === "MEDAL_TALLY"
         ? null
         : podiums.find((p) => p.meta.id === selection) ?? podiums[0],
     [podiums, selection]
@@ -700,9 +712,15 @@ export default function ArcadePodiumView({
       map.set(key, cur);
     };
     for (const p of podiums) {
-      if (p.gold) add(p.gold.org, "gold");
-      if (p.silver) add(p.silver.org, "silver");
-      for (const b of p.bronze) add(b.org, "bronze");
+      if (p.gold) {
+        for (const org of extractSlotOrgs(p.gold, p.meta.id)) add(org, "gold");
+      }
+      if (p.silver) {
+        for (const org of extractSlotOrgs(p.silver, p.meta.id)) add(org, "silver");
+      }
+      for (const b of p.bronze) {
+        for (const org of extractSlotOrgs(b, p.meta.id)) add(org, "bronze");
+      }
     }
     return [...map.values()].sort(
       (a, b) =>
@@ -1056,6 +1074,19 @@ export default function ArcadePodiumView({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <button
             type="button"
+            onClick={() => selectPodium("MEDAL_TALLY")}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-black whitespace-nowrap transition ${
+              selection === "MEDAL_TALLY"
+                ? "bg-amber-500 text-slate-950 shadow-sm"
+                : "border border-amber-300 bg-amber-50 text-amber-900"
+            }`}
+          >
+            <Award className="h-3.5 w-3.5" />
+            สรุปเหรียญรวม
+          </button>
+
+          <button
+            type="button"
             onClick={() => selectPodium("ALL_SUMMARY")}
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-black whitespace-nowrap transition ${
               selection === "ALL_SUMMARY"
@@ -1098,7 +1129,201 @@ export default function ArcadePodiumView({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_310px] xl:grid-cols-[minmax(0,1fr)_336px]">
         {/* LEFT COLUMN */}
         <div className="flex min-w-0 flex-col gap-4">
-          {selection === "ALL_SUMMARY" ? (
+          {selection === "MEDAL_TALLY" ? (
+            /* MEDAL TALLY BY ORGANIZATION TAB */
+            <section className="space-y-4">
+              {/* Arcade Gold Banner Header */}
+              <div className="relative overflow-hidden rounded-[24px] border-2 border-[#f4e2a4] bg-gradient-to-r from-[#fffbeb] via-[#fef6d6] to-[#fdeca8]/75 px-4 py-4 sm:px-6">
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-25"
+                  style={{
+                    backgroundImage:
+                      "radial-gradient(#d97706 1px, transparent 1px)",
+                    backgroundSize: "18px 18px",
+                  }}
+                  aria-hidden="true"
+                />
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-amber-300 shadow">
+                      <Award className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-black text-slate-900 sm:text-xl">
+                        ตารางสรุปเหรียญรางวัลรวมตามหน่วยงาน
+                      </h2>
+                      <p className="text-xs font-semibold text-slate-600">
+                        เรียงลำดับตาม เหรียญทอง → เหรียญเงิน → เหรียญทองแดง · ตัดสินผลแล้ว {decidedCount} / {CATEGORIES.length} ประเภท
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <ShuttlecockSvg className="hidden h-9 w-9 sm:block" />
+                    <span className="rounded-full bg-slate-900 px-3 py-1 text-xs font-black text-amber-300 shadow-sm">
+                      {medalTally.length} หน่วยงานที่ได้เหรียญ
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Medal Table Card */}
+              <div className="overflow-hidden rounded-[24px] border border-[#efe2b8] bg-white/95 shadow-sm">
+                {medalTally.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                    <ShuttlecockSvg className="h-10 w-10 opacity-70" />
+                    <p className="text-sm font-bold text-slate-600">
+                      ยังไม่มีข้อมูลเหรียญรางวัลในขณะนี้
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left">
+                      <thead>
+                        <tr className="border-b-2 border-[#f3e4b2] bg-gradient-to-r from-[#fffbeb] via-[#fef9e3] to-[#fffbeb] text-[11px] font-black text-slate-700 sm:text-xs">
+                          <th className="w-12 py-3 pr-1 pl-3 text-center sm:w-16 sm:pl-4">
+                            อันดับ
+                          </th>
+                          <th className="py-3 px-2 sm:px-3">
+                            หน่วยงาน / คณะ
+                          </th>
+                          <th className="w-14 py-3 px-1.5 text-center sm:w-20">
+                            <span className="inline-flex items-center gap-0.5 text-amber-800">
+                              🥇 <span className="hidden sm:inline">ทอง</span>
+                            </span>
+                          </th>
+                          <th className="w-14 py-3 px-1.5 text-center sm:w-20">
+                            <span className="inline-flex items-center gap-0.5 text-slate-700">
+                              🥈 <span className="hidden sm:inline">เงิน</span>
+                            </span>
+                          </th>
+                          <th className="w-14 py-3 px-1.5 text-center sm:w-24">
+                            <span className="inline-flex items-center gap-0.5 text-orange-800">
+                              🥉 <span className="hidden sm:inline">ทองแดง</span>
+                            </span>
+                          </th>
+                          <th className="w-16 py-3 pr-3 pl-1.5 text-center sm:w-24 sm:pr-4">
+                            รวม
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {medalTally.map((row, idx) => {
+                          const rank = idx + 1;
+                          const rankStyle =
+                            rank === 1
+                              ? "border-amber-400 bg-amber-100 text-amber-900 shadow-2xs"
+                              : rank === 2
+                              ? "border-slate-300 bg-slate-100 text-slate-700"
+                              : rank === 3
+                              ? "border-orange-300 bg-orange-100 text-orange-900"
+                              : "border-slate-200 bg-slate-50 text-slate-500";
+                          const rowHighlight =
+                            rank === 1
+                              ? "bg-gradient-to-r from-[#fffbeb]/90 via-white to-white"
+                              : rank === 2
+                              ? "bg-slate-50/40"
+                              : rank === 3
+                              ? "bg-orange-50/30"
+                              : "bg-white hover:bg-[#fffdf5]";
+
+                          return (
+                            <tr
+                              key={row.org}
+                              className={`transition ${rowHighlight}`}
+                            >
+                              <td className="py-2.5 pr-1 pl-3 text-center sm:py-3 sm:pl-4">
+                                <span
+                                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-black tabular-nums sm:h-8 sm:w-8 ${rankStyle}`}
+                                >
+                                  {rank}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-2 sm:py-3 sm:px-3">
+                                <div className="flex items-center gap-2.5 sm:gap-3">
+                                  <OrgLogo
+                                    org={row.org}
+                                    logos={orgLogos}
+                                    size="sm"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-xs font-black text-slate-900 sm:text-sm">
+                                        {fullOrg(row.org)}
+                                      </span>
+                                      <span className="rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-700 ring-1 ring-purple-100">
+                                        {shortOrg(row.org)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
+                                {row.gold > 0 ? (
+                                  <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-900 ring-1 ring-amber-300/80 sm:text-sm">
+                                    {row.gold}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs font-semibold text-slate-300">
+                                    0
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
+                                {row.silver > 0 ? (
+                                  <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-black text-slate-800 ring-1 ring-slate-300/80 sm:text-sm">
+                                    {row.silver}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs font-semibold text-slate-300">
+                                    0
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
+                                {row.bronze > 0 ? (
+                                  <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-orange-100 px-2 py-0.5 text-xs font-black text-orange-900 ring-1 ring-orange-300/80 sm:text-sm">
+                                    {row.bronze}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs font-semibold text-slate-300">
+                                    0
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 pr-3 pl-1.5 text-center tabular-nums sm:py-3 sm:pr-4">
+                                <span className="inline-flex min-w-[32px] items-center justify-center rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-black text-amber-300 shadow-2xs sm:text-sm">
+                                  {row.total}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-[#f3e4b2] bg-[#fffbeb]/80 text-xs font-black text-slate-800 sm:text-sm">
+                          <td colSpan={2} className="py-3 pr-2 pl-4 text-right">
+                            รวมเหรียญรางวัลทั้งหมด
+                          </td>
+                          <td className="py-3 px-1.5 text-center text-amber-800 tabular-nums">
+                            {medalTally.reduce((s, r) => s + r.gold, 0)}
+                          </td>
+                          <td className="py-3 px-1.5 text-center text-slate-700 tabular-nums">
+                            {medalTally.reduce((s, r) => s + r.silver, 0)}
+                          </td>
+                          <td className="py-3 px-1.5 text-center text-orange-800 tabular-nums">
+                            {medalTally.reduce((s, r) => s + r.bronze, 0)}
+                          </td>
+                          <td className="py-3 pr-3 pl-1.5 text-center text-purple-900 tabular-nums sm:pr-4">
+                            {medalTally.reduce((s, r) => s + r.total, 0)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </section>
+          ) : selection === "ALL_SUMMARY" ? (
             /* ALL-CATEGORIES SUMMARY VIEW (1st-4th Org Logo + Org Short Name ONLY) */
             <section className="space-y-4">
               <div className="relative overflow-hidden rounded-[24px] border-2 border-[#f4e2a4] bg-gradient-to-r from-[#fffbeb] via-[#fef6d6] to-[#fdeca8]/75 px-4 py-4 sm:px-6">
@@ -1644,6 +1869,40 @@ export default function ArcadePodiumView({
                 className="pointer-events-none absolute top-5 bottom-5 left-[22px] border-l-2 border-dashed border-amber-200"
                 aria-hidden="true"
               />
+
+              {/* Dedicated Menu: Medal Tally by Organization */}
+              <button
+                type="button"
+                onClick={() => selectPodium("MEDAL_TALLY")}
+                className={`relative flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition ${
+                  selection === "MEDAL_TALLY"
+                    ? "border-amber-500 bg-gradient-to-r from-amber-50 via-[#fffbeb] to-orange-50/70 shadow-sm ring-2 ring-amber-300/80"
+                    : "border-amber-200/80 bg-amber-50/40 hover:border-amber-400 hover:bg-amber-50/80"
+                }`}
+              >
+                <div
+                  className={`z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border shadow-2xs ${
+                    selection === "MEDAL_TALLY"
+                      ? "border-slate-900 bg-slate-900 text-amber-300"
+                      : "border-amber-300 bg-white text-amber-700"
+                  }`}
+                >
+                  <Award className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-black text-amber-950">
+                    สรุปเหรียญรางวัลรวมตามหน่วยงาน
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] font-semibold text-amber-700">
+                    {medalTally.length > 0
+                      ? `นำอันดับ 1: ${shortOrg(medalTally[0].org)} (${medalTally[0].gold} ทอง · รวม ${medalTally[0].total})`
+                      : "ตารางรวมเหรียญทอง / เงิน / ทองแดง"}
+                  </div>
+                </div>
+                {selection === "MEDAL_TALLY" && (
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-500 ring-4 ring-amber-200" />
+                )}
+              </button>
 
               {/* Dedicated Menu: All-Categories Podium Summary */}
               <button

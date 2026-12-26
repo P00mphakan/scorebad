@@ -153,7 +153,7 @@ export default function BtmsDashboard({
   } | null>(null);
   const [orgSaveMsg, setOrgSaveMsg] = useState<string | null>(null);
   const [savingOrg, setSavingOrg] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabId>("สายการแข่งขัน");
+  const [activeTab, setActiveTab] = useState<TabId>("Podium");
   const [selectedOrgCode, setSelectedOrgCode] = useState<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1144,10 +1144,10 @@ export default function BtmsDashboard({
               <div className="space-y-1">
                 {(
                   [
+                    [Trophy, "Podium"],
                     [GitBranch, "สายการแข่งขัน"],
                     [Activity, "ผลการแข่งขัน"],
                     [CalendarDays, "ตารางการแข่งขัน"],
-                    [Trophy, "Podium"],
                   ] as const
                 ).map(([Icon, label]) => (
                   <button
@@ -1511,10 +1511,10 @@ export default function BtmsDashboard({
               <div className="flex gap-2 overflow-x-auto pb-1 md:hidden">
                 {(
                   [
+                    "Podium",
                     "สายการแข่งขัน",
                     "ผลการแข่งขัน",
                     "ตารางการแข่งขัน",
-                    "Podium",
                     "ข้อมูลทีม",
                     "ค้นหานักกีฬา",
                   ] as TabId[]

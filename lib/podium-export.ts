@@ -168,6 +168,22 @@ export function computeAllPodiums(matches: HydratedMatch[]): CategoryPodiumData[
   return CATEGORIES.map((meta) => computeCategoryPodium(meta, matches));
 }
 
+function extractSlotOrgs(slot: BracketSlot, category: CategoryId): string[] {
+  if (category === "OPEN" && slot.name) {
+    const found: string[] = [];
+    const seen = new Set<string>();
+    for (const m of slot.name.matchAll(/\(([A-Za-z0-9_]+)\)/g)) {
+      const code = m[1]?.trim();
+      if (code && !seen.has(code.toUpperCase())) {
+        seen.add(code.toUpperCase());
+        found.push(code);
+      }
+    }
+    if (found.length > 0) return found;
+  }
+  return slot.org && slot.org !== "-" ? [slot.org] : [];
+}
+
 function computeMedalTally(podiums: CategoryPodiumData[]) {
   const map = new Map<
     string,
@@ -182,9 +198,15 @@ function computeMedalTally(podiums: CategoryPodiumData[]) {
     map.set(key, cur);
   };
   for (const p of podiums) {
-    if (p.gold) add(p.gold.org, "gold");
-    if (p.silver) add(p.silver.org, "silver");
-    for (const b of p.bronze) add(b.org, "bronze");
+    if (p.gold) {
+      for (const org of extractSlotOrgs(p.gold, p.meta.id)) add(org, "gold");
+    }
+    if (p.silver) {
+      for (const org of extractSlotOrgs(p.silver, p.meta.id)) add(org, "silver");
+    }
+    for (const b of p.bronze) {
+      for (const org of extractSlotOrgs(b, p.meta.id)) add(org, "bronze");
+    }
   }
   return [...map.values()].sort(
     (a, b) =>
