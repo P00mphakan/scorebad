@@ -1223,7 +1223,7 @@ export default function ArcadePodiumView({
                     </div>
                     <div>
                       <h2 className="text-base font-black text-slate-900 sm:text-xl">
-                        ตารางสรุปเหรียญรางวัลรวมตามหน่วยงาน
+                        ตารางสรุปเหรียญรางวัล
                       </h2>
                       <p className="text-xs font-semibold text-slate-600">
                         เรียงลำดับตาม เหรียญทอง → เหรียญเงิน → เหรียญทองแดง · ตัดสินผลแล้ว {decidedCount} / {CATEGORIES.length} ประเภท
@@ -1249,32 +1249,32 @@ export default function ArcadePodiumView({
                     </p>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left">
+                  <div className="w-full overflow-hidden">
+                    <table className="w-full table-fixed border-collapse text-left sm:table-auto">
                       <thead>
-                        <tr className="border-b-2 border-[#f3e4b2] bg-gradient-to-r from-[#fffbeb] via-[#fef9e3] to-[#fffbeb] text-[11px] font-black text-slate-700 sm:text-xs">
-                          <th className="w-12 py-3 pr-1 pl-3 text-center sm:w-16 sm:pl-4">
-                            อันดับ
+                        <tr className="border-b-2 border-[#f3e4b2] bg-gradient-to-r from-[#fffbeb] via-[#fef9e3] to-[#fffbeb] text-[10px] font-black text-slate-700 sm:text-xs">
+                          <th className="w-10 py-2.5 px-1 text-center sm:w-16 sm:pl-4">
+                            #
                           </th>
-                          <th className="py-3 px-2 sm:px-3">
+                          <th className="py-2.5 px-1.5 sm:px-3">
                             หน่วยงาน / คณะ
                           </th>
-                          <th className="w-14 py-3 px-1.5 text-center sm:w-20">
+                          <th className="w-9 py-2.5 px-0.5 text-center sm:w-20 sm:px-1.5">
                             <span className="inline-flex items-center gap-0.5 text-amber-800">
                               🥇 <span className="hidden sm:inline">ทอง</span>
                             </span>
                           </th>
-                          <th className="w-14 py-3 px-1.5 text-center sm:w-20">
+                          <th className="w-9 py-2.5 px-0.5 text-center sm:w-20 sm:px-1.5">
                             <span className="inline-flex items-center gap-0.5 text-slate-700">
                               🥈 <span className="hidden sm:inline">เงิน</span>
                             </span>
                           </th>
-                          <th className="w-14 py-3 px-1.5 text-center sm:w-24">
+                          <th className="w-9 py-2.5 px-0.5 text-center sm:w-24 sm:px-1.5">
                             <span className="inline-flex items-center gap-0.5 text-orange-800">
                               🥉 <span className="hidden sm:inline">ทองแดง</span>
                             </span>
                           </th>
-                          <th className="w-16 py-3 pr-3 pl-1.5 text-center sm:w-24 sm:pr-4">
+                          <th className="w-11 py-2.5 pr-2 pl-0.5 text-center sm:w-24 sm:pr-4 sm:pl-1.5">
                             รวม
                           </th>
                         </tr>
@@ -1312,72 +1312,74 @@ export default function ArcadePodiumView({
                                 className={`cursor-pointer transition ${rowHighlight}`}
                                 title="คลิกเพื่อดูรายละเอียดเหรียญที่ได้รับ"
                               >
-                                <td className="py-2.5 pr-1 pl-3 text-center sm:py-3 sm:pl-4">
+                                <td className="py-2.5 px-1 text-center sm:py-3 sm:pl-4">
                                   <span
-                                    className={`inline-flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-black tabular-nums sm:h-8 sm:w-8 ${rankStyle}`}
+                                    className={`inline-flex h-6 w-6 items-center justify-center rounded-full border-2 text-[11px] font-black tabular-nums sm:h-8 sm:w-8 sm:text-xs ${rankStyle}`}
                                   >
                                     {rank}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-2 sm:py-3 sm:px-3">
-                                  <div className="flex items-center gap-2.5 sm:gap-3">
-                                    <OrgLogo
-                                      org={row.org}
-                                      logos={orgLogos}
-                                      size="sm"
-                                    />
+                                <td className="py-2.5 px-1.5 sm:py-3 sm:px-3">
+                                  <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+                                    <div className="shrink-0">
+                                      <OrgLogo
+                                        org={row.org}
+                                        logos={orgLogos}
+                                        size="xs"
+                                      />
+                                    </div>
                                     <div className="min-w-0 flex-1">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="text-xs font-black text-slate-900 sm:text-sm">
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        <span className="break-words text-[11px] font-black leading-snug text-slate-900 sm:text-sm">
                                           {fullOrg(row.org)}
                                         </span>
-                                        <span className="rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-700 ring-1 ring-purple-100">
+                                        <span className="rounded-md bg-purple-50 px-1 py-0.5 text-[9px] font-extrabold text-purple-700 ring-1 ring-purple-100 sm:px-1.5 sm:text-[10px]">
                                           {shortOrg(row.org)}
                                         </span>
                                         {isExpanded ? (
-                                          <ChevronUp className="h-3.5 w-3.5 text-purple-600" />
+                                          <ChevronUp className="h-3 w-3 shrink-0 text-purple-600 sm:h-3.5 sm:w-3.5" />
                                         ) : (
-                                          <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                                          <ChevronDown className="h-3 w-3 shrink-0 text-slate-400 sm:h-3.5 sm:w-3.5" />
                                         )}
                                       </div>
                                     </div>
                                   </div>
                                 </td>
-                                <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
+                                <td className="py-2.5 px-0.5 text-center tabular-nums sm:py-3 sm:px-1.5">
                                   {row.gold > 0 ? (
-                                    <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-900 ring-1 ring-amber-300/80 sm:text-sm">
+                                    <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-black text-amber-900 ring-1 ring-amber-300/80 sm:min-w-[28px] sm:px-2 sm:text-sm">
                                       {row.gold}
                                     </span>
                                   ) : (
-                                    <span className="text-xs font-semibold text-slate-300">
+                                    <span className="text-[11px] font-semibold text-slate-300 sm:text-xs">
                                       0
                                     </span>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
+                                <td className="py-2.5 px-0.5 text-center tabular-nums sm:py-3 sm:px-1.5">
                                   {row.silver > 0 ? (
-                                    <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-black text-slate-800 ring-1 ring-slate-300/80 sm:text-sm">
+                                    <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-black text-slate-800 ring-1 ring-slate-300/80 sm:min-w-[28px] sm:px-2 sm:text-sm">
                                       {row.silver}
                                     </span>
                                   ) : (
-                                    <span className="text-xs font-semibold text-slate-300">
+                                    <span className="text-[11px] font-semibold text-slate-300 sm:text-xs">
                                       0
                                     </span>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-1.5 text-center tabular-nums sm:py-3">
+                                <td className="py-2.5 px-0.5 text-center tabular-nums sm:py-3 sm:px-1.5">
                                   {row.bronze > 0 ? (
-                                    <span className="inline-flex min-w-[28px] items-center justify-center rounded-full bg-orange-100 px-2 py-0.5 text-xs font-black text-orange-900 ring-1 ring-orange-300/80 sm:text-sm">
+                                    <span className="inline-flex min-w-[22px] items-center justify-center rounded-full bg-orange-100 px-1.5 py-0.5 text-[11px] font-black text-orange-900 ring-1 ring-orange-300/80 sm:min-w-[28px] sm:px-2 sm:text-sm">
                                       {row.bronze}
                                     </span>
                                   ) : (
-                                    <span className="text-xs font-semibold text-slate-300">
+                                    <span className="text-[11px] font-semibold text-slate-300 sm:text-xs">
                                       0
                                     </span>
                                   )}
                                 </td>
-                                <td className="py-2.5 pr-3 pl-1.5 text-center tabular-nums sm:py-3 sm:pr-4">
-                                  <span className="inline-flex min-w-[32px] items-center justify-center rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-black text-amber-300 shadow-2xs sm:text-sm">
+                                <td className="py-2.5 pr-2 pl-0.5 text-center tabular-nums sm:py-3 sm:pr-4 sm:pl-1.5">
+                                  <span className="inline-flex min-w-[26px] items-center justify-center rounded-full bg-slate-900 px-1.5 py-0.5 text-[11px] font-black text-amber-300 shadow-2xs sm:min-w-[32px] sm:px-2.5 sm:text-sm">
                                     {row.total}
                                   </span>
                                 </td>
@@ -1438,20 +1440,20 @@ export default function ArcadePodiumView({
                         })}
                       </tbody>
                       <tfoot>
-                        <tr className="border-t-2 border-[#f3e4b2] bg-[#fffbeb]/80 text-xs font-black text-slate-800 sm:text-sm">
-                          <td colSpan={2} className="py-3 pr-2 pl-4 text-right">
-                            รวมเหรียญรางวัลทั้งหมด
+                        <tr className="border-t-2 border-[#f3e4b2] bg-[#fffbeb]/80 text-[11px] font-black text-slate-800 sm:text-sm">
+                          <td colSpan={2} className="py-2.5 pr-1.5 pl-2 text-right sm:py-3 sm:pr-2 sm:pl-4">
+                            รวมทั้งหมด
                           </td>
-                          <td className="py-3 px-1.5 text-center text-amber-800 tabular-nums">
+                          <td className="py-2.5 px-0.5 text-center text-amber-800 tabular-nums sm:py-3 sm:px-1.5">
                             {medalTally.reduce((s, r) => s + r.gold, 0)}
                           </td>
-                          <td className="py-3 px-1.5 text-center text-slate-700 tabular-nums">
+                          <td className="py-2.5 px-0.5 text-center text-slate-700 tabular-nums sm:py-3 sm:px-1.5">
                             {medalTally.reduce((s, r) => s + r.silver, 0)}
                           </td>
-                          <td className="py-3 px-1.5 text-center text-orange-800 tabular-nums">
+                          <td className="py-2.5 px-0.5 text-center text-orange-800 tabular-nums sm:py-3 sm:px-1.5">
                             {medalTally.reduce((s, r) => s + r.bronze, 0)}
                           </td>
-                          <td className="py-3 pr-3 pl-1.5 text-center text-purple-900 tabular-nums sm:pr-4">
+                          <td className="py-2.5 pr-2 pl-0.5 text-center text-purple-900 tabular-nums sm:py-3 sm:pr-4 sm:pl-1.5">
                             {medalTally.reduce((s, r) => s + r.total, 0)}
                           </td>
                         </tr>
@@ -1515,7 +1517,7 @@ export default function ArcadePodiumView({
                   return (
                     <div
                       key={t.id}
-                      className="rounded-[24px] border border-[#efe2b8] bg-white p-4 shadow-sm sm:p-5"
+                      className="min-w-0 overflow-hidden rounded-[24px] border border-[#efe2b8] bg-white p-3.5 shadow-sm sm:p-5"
                     >
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                         <div>
@@ -1553,11 +1555,11 @@ export default function ArcadePodiumView({
                           ยังไม่มีข้อมูลทำเนียบแชมป์สำหรับรายการนี้
                         </p>
                       ) : (
-                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                           {champs.map((ch) => (
                             <div
                               key={`${t.id}-${ch.category}`}
-                              className="flex items-center gap-2.5 rounded-2xl border border-amber-200/70 bg-[#fffdf5] p-2.5"
+                              className="flex min-w-0 max-w-full items-center gap-2.5 overflow-hidden rounded-2xl border border-amber-200/70 bg-[#fffdf5] p-2.5"
                             >
                               <OrgLogo org={ch.org} logos={orgLogos} size="sm" />
                               <div className="min-w-0 flex-1">
@@ -2153,7 +2155,7 @@ export default function ArcadePodiumView({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-xs font-black text-amber-950">
-                    สรุปเหรียญรางวัลรวมตามหน่วยงาน
+                    ตารางสรุปเหรียญรางวัล
                   </div>
                   <div className="mt-0.5 truncate text-[11px] font-semibold text-amber-700">
                     {medalTally.length > 0
